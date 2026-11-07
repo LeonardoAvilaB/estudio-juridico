@@ -99,6 +99,14 @@ export default function NotasClienteScreen({ route }) {
     })
   }
 
+  // La confirmación cita el comienzo de la nota, para no borrar la equivocada.
+  const notaAEliminar = notas.find((n) => n.id === modal.id)
+  const extracto = notaAEliminar?.contenido?.trim() || ''
+  const cita = extracto.length > 60 ? `${extracto.slice(0, 60).trimEnd()}…` : extracto
+  const mensajeEliminar = cita
+    ? `¿Eliminar la nota "${cita}"? Esta acción no se puede deshacer.`
+    : '¿Eliminar esta nota? Esta acción no se puede deshacer.'
+
   return (
     <KeyboardAvoidingView
       style={styles.container}
@@ -107,7 +115,7 @@ export default function NotasClienteScreen({ route }) {
       <ConfirmModal
         visible={modal.visible}
         titulo="Eliminar nota"
-        mensaje="¿Estás seguro que deseas eliminar esta nota?"
+        mensaje={mensajeEliminar}
         textoBoton="Sí, eliminar"
         onConfirmar={ejecutarEliminar}
         onCancelar={() => setModal({ ...modal, visible: false })}

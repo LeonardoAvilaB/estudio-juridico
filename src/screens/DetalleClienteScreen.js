@@ -290,6 +290,14 @@ export default function DetalleClienteScreen({ route, navigation }) {
   const totalPagado = pagos.reduce((sum, p) => sum + parseFloat(p.monto), 0)
   const pendiente = parseFloat(cliente.monto_total) - totalPagado
 
+  // La confirmación dice qué se borra, para no eliminar el pago equivocado.
+  const pagoAEliminar = modal.tipo === 'pago' ? pagos.find((p) => p.id === modal.id) : null
+  const mensajeEliminar = modal.tipo === 'pago'
+    ? pagoAEliminar
+      ? `¿Eliminar el pago de Bs. ${formatMonto(pagoAEliminar.monto)} del ${formatearFechaCorta(pagoAEliminar.fecha_pago)}? Esta acción no se puede deshacer.`
+      : '¿Eliminar este pago? Esta acción no se puede deshacer.'
+    : `¿Eliminar a ${cliente.nombre}? También se eliminarán sus ${pagos.length} pago${pagos.length !== 1 ? 's' : ''} y sus notas. Esta acción no se puede deshacer.`
+
   return (
     <ScrollView
       style={styles.container}
@@ -305,11 +313,7 @@ export default function DetalleClienteScreen({ route, navigation }) {
       <ConfirmModal
         visible={modal.visible}
         titulo={modal.tipo === 'pago' ? 'Eliminar pago' : 'Eliminar cliente'}
-        mensaje={
-          modal.tipo === 'pago'
-            ? '¿Estás seguro que deseas eliminar este pago?'
-            : `¿Estás seguro que deseas eliminar a ${cliente.nombre} y todos sus pagos?`
-        }
+        mensaje={mensajeEliminar}
         textoBoton="Sí, eliminar"
         onConfirmar={ejecutarEliminar}
         onCancelar={() => setModal({ ...modal, visible: false })}

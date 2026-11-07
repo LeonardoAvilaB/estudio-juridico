@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, Animated, RefreshControl,
 } from 'react-native'
@@ -10,11 +10,21 @@ import { useToast } from '../components/ToastProvider'
 import { aFechaDB, formatearFechaCorta } from '../lib/fechas'
 import { formatearRango } from '../lib/calendario'
 import {
-  BarraTotal, Calendario, Card, EstadoError, EstadoVacio, SeccionTitulo, SkeletonLista,
+  BarraTotal, Calendario, CampoTexto, Card, EstadoError, EstadoVacio, SeccionTitulo,
+  SkeletonLista,
 } from '../components'
 import { Ionicons } from '@expo/vector-icons'
 
 const MAX_ESCALONADO = 6
+
+// Minúsculas y sin tildes, para que "perez" encuentre a "Pérez".
+function normalizar(texto) {
+  return String(texto || '')
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .trim()
+}
 
 function PagoItem({ item, index }) {
   const { colors, tipografia, sombras } = useTema()
@@ -63,14 +73,31 @@ export default function PagosRecientesScreen() {
   const mostrarToast = useToast()
   const styles = usarEstilos(colors, tipografia, sombras)
   const [pagos, setPagos] = useState([])
-  const [filtrados, setFiltrados] = useState([])
   const [loading, setLoading] = useState(true)
   const [refrescando, setRefrescando] = useState(false)
   const [falloCarga, setFalloCarga] = useState(false)
   const [fechaDesde, setFechaDesde] = useState(null)
   const [fechaHasta, setFechaHasta] = useState(null)
   const [mostrarCalendario, setMostrarCalendario] = useState(false)
-  const [filtroActivo, setFiltroActivo] = useState(false)
+  const [busqueda, setBusqueda] = useState('')
+
+  const filtroActivo = !!(fechaDesde || fechaHasta)
+  const hayBusqueda = busqueda.trim() !== ''
+
+  // La lista se deriva siempre de los pagos + búsqueda + fechas. Antes se
+  // guardaba aparte y, al refrescar con un filtro activo, volvía a mostrar
+  // todos los pagos aunque el campo siguiera indicando el período.
+  const filtrados = useMemo(() => {
+    let resultado = pagos
+    // fecha_pago es 'YYYY-MM-DD', así que comparar como texto ordena bien.
+    if (fechaDesde) resultado = resultado.filter(p => p.fecha_pago >= aFechaDB(fechaDesde))
+    if (fechaHasta) resultado = resultado.filter(p => p.fecha_pago <= aFechaDB(fechaHasta))
+    if (hayBusqueda) {
+      const texto = normalizar(busqueda)
+      resultado = resultado.filter(p => normalizar(p.clientes?.nombre).includes(texto))
+    }
+    return resultado
+  }, [pagos, fechaDesde, fechaHasta, busqueda, hayBusqueda])
 
   useEffect(() => {
     fetchPagos()
@@ -92,7 +119,6 @@ export default function PagosRecientesScreen() {
       setFalloCarga(true)
     } else {
       setPagos(data)
-      setFiltrados(data)
       setFalloCarga(false)
     }
     setLoading(false)
@@ -103,29 +129,22 @@ export default function PagosRecientesScreen() {
     ? formatearRango(fechaDesde, fechaHasta)
     : 'Todas las fechas'
 
-  // El calendario entrega el rango ya elegido, así que se filtra al confirmar.
+  // El calendario entrega el rango ya elegido; los dos en null quita el filtro.
   function aplicarFiltro({ desde, hasta }) {
     setMostrarCalendario(false)
-    if (!desde && !hasta) {
-      limpiarFiltro()
-      return
-    }
-    setFechaDesde(desde)
-    setFechaHasta(hasta)
-    let resultado = pagos
-    // fecha_pago es 'YYYY-MM-DD', así que comparar como texto ordena bien.
-    if (desde) resultado = resultado.filter(p => p.fecha_pago >= aFechaDB(desde))
-    if (hasta) resultado = resultado.filter(p => p.fecha_pago <= aFechaDB(hasta))
-    setFiltrados(resultado)
-    setFiltroActivo(true)
+    setFechaDesde(desde || null)
+    setFechaHasta(hasta || null)
   }
 
   function limpiarFiltro() {
     setFechaDesde(null)
     setFechaHasta(null)
-    setFiltrados(pagos)
-    setFiltroActivo(false)
   }
+
+  const hayFiltros = filtroActivo || hayBusqueda
+  const descripcionTotal = `${filtrados.length} pago${filtrados.length !== 1 ? 's' : ''}${
+    hayFiltros ? ' encontrado' + (filtrados.length !== 1 ? 's' : '') : ' registrados'
+  }`
 
   const totalFiltrado = filtrados.reduce((sum, p) => sum + parseFloat(p.monto || 0), 0)
 
@@ -152,7 +171,20 @@ export default function PagosRecientesScreen() {
 
       {/* Filtro */}
       <View style={styles.filtroContainer}>
-        <SeccionTitulo icono="calendar-outline">Filtrar por fecha</SeccionTitulo>
+        <SeccionTitulo icono="search-outline">Buscar pagos</SeccionTitulo>
+        <CampoTexto
+          placeholder="Nombre del cliente"
+          value={busqueda}
+          onChangeText={setBusqueda}
+          iconoIzquierda="magnify"
+          colorIconoIzquierda={colors.doradoTexto}
+          iconoDerecha={hayBusqueda ? 'close' : undefined}
+          onPressIconoDerecha={() => setBusqueda('')}
+          autoCorrect={false}
+          returnKeyType="search"
+          accessibilityLabel="Buscar pagos por nombre del cliente"
+          dense
+        />
         {/* Un solo campo: el calendario ya elige desde y hasta juntos. */}
         <View style={styles.filtroFila}>
           <TouchableOpacity
@@ -181,7 +213,7 @@ export default function PagosRecientesScreen() {
       </View>
 
       <BarraTotal
-        descripcion={`${filtrados.length} pago${filtrados.length !== 1 ? 's' : ''}${filtroActivo ? ' en el período' : ' registrados'}`}
+        descripcion={descripcionTotal}
         total={`Bs. ${formatMonto(totalFiltrado)}`}
       />
 
@@ -189,6 +221,8 @@ export default function PagosRecientesScreen() {
         data={filtrados}
         keyExtractor={(item) => item.id}
         contentContainerStyle={{ padding: espaciado.md, paddingBottom: espaciado.lg }}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
         refreshControl={
           <RefreshControl
             refreshing={refrescando}
@@ -201,7 +235,10 @@ export default function PagosRecientesScreen() {
           loading ? (
             <SkeletonLista cantidad={4} conMontos={false} />
           ) : (
-            <EstadoVacio icono="receipt-outline" mensaje="No hay pagos registrados" />
+            <EstadoVacio
+              icono={hayFiltros ? 'search-outline' : 'receipt-outline'}
+              mensaje={hayFiltros ? 'Ningún pago coincide con la búsqueda' : 'No hay pagos registrados'}
+            />
           )
         }
         renderItem={({ item, index }) => <PagoItem item={item} index={index} />}

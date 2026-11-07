@@ -35,6 +35,10 @@ const MESES_LARGOS = [
 
 // Los colores de cada acceso salen de la paleta activa, así que se arma en el
 // render y no como constante de módulo.
+//
+// Jerarquía con la paleta de la marca: "Registrar pago" es la acción principal
+// y va en dorado lleno; las otras acciones en dorado suave; el rojo queda solo
+// para la alerta de saldos pendientes.
 function crearAccesos(colors) {
   return [
     {
@@ -48,15 +52,14 @@ function crearAccesos(colors) {
     {
       id: 'registrarPago',
       icono: 'cash-outline',
-      color: colors.exito,
-      fondo: colors.exitoFondo,
+      color: colors.sobreDorado,
+      fondo: colors.dorado,
       titulo: 'Registrar pago',
       subtitulo: 'Busca un cliente y registra su pago',
     },
     {
       id: 'pagosRecientes',
       icono: 'receipt-outline',
-      // Dorado y no azul: el azul no es parte de la paleta de la marca.
       color: colors.doradoTexto,
       fondo: colors.doradoFondo,
       titulo: 'Pagos recientes',

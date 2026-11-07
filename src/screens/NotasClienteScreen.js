@@ -160,7 +160,11 @@ export default function NotasClienteScreen({ route }) {
                 <Ionicons name="time-outline" size={12} color={colors.doradoTexto} />
                 <Text style={styles.notaFecha}>{formatearFecha(item.created_at)}</Text>
               </View>
-              <BotonTag label="Eliminar" onPress={() => setModal({ visible: true, id: item.id })} />
+              <BotonTag
+                label="Eliminar nota"
+                peligro
+                onPress={() => setModal({ visible: true, id: item.id })}
+              />
             </View>
             <Text style={styles.notaTexto}>{item.contenido}</Text>
           </Card>

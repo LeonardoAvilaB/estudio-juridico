@@ -7,8 +7,10 @@ import { crearEstilos, radios, espaciado, TOUCH_MIN } from '../lib/theme'
 import { useTema, PREFERENCIAS } from '../lib/TemaContext'
 import { Ionicons } from '@expo/vector-icons'
 
+// El básico va en el negro de la marca (antes azul, que no es de la paleta). El
+// texto de la etiqueta es blanco, así que un fondo dorado no se leería.
 function colorPlan(colors, plan) {
-  if (plan === 'basico') return colors.info
+  if (plan === 'basico') return colors.oscuro
   if (plan === 'profesional') return colors.violeta
   if (plan === 'ilimitado') return colors.exito
   return colors.oscuro
@@ -298,6 +300,9 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
   emailValor: tipografia.cuerpo,
   planBadge: {
     borderRadius: radios.md,
+    // El filo dorado separa la etiqueta negra de la card en tema oscuro.
+    borderWidth: 1,
+    borderColor: colors.dorado,
     padding: espaciado.md,
     marginBottom: espaciado.md,
     flexDirection: 'row',

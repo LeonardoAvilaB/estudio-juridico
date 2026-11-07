@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   View, Text, ScrollView, TouchableOpacity, TextInput,
-  FlatList, Modal, useWindowDimensions, KeyboardAvoidingView, Platform, Animated,
+  FlatList, Modal, useWindowDimensions, KeyboardAvoidingView, Keyboard, Platform, Animated,
   RefreshControl,
 } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { supabase, obtenerUsuario } from '../lib/supabase'
 import { formatMonto } from '../lib/utils'
 import { crearEstilos, radios, espaciado } from '../lib/theme'
@@ -55,8 +56,9 @@ function crearAccesos(colors) {
     {
       id: 'pagosRecientes',
       icono: 'receipt-outline',
-      color: colors.info,
-      fondo: colors.infoFondo,
+      // Dorado y no azul: el azul no es parte de la paleta de la marca.
+      color: colors.doradoTexto,
+      fondo: colors.doradoFondo,
       titulo: 'Pagos recientes',
       subtitulo: 'Ver historial de pagos registrados',
     },
@@ -233,6 +235,21 @@ export default function DashboardScreen({ navigation }) {
     }
   }, [screenWidth])
   const mostrarToast = useToast()
+  // Alto de la barra de navegación del teléfono (gestos o botones): cambia según
+  // el modelo, así que el cuadro de pago rápido lo suma a su margen inferior.
+  const insets = useSafeAreaInsets()
+  // Con el teclado abierto la barra queda tapada: ahí el margen extra solo
+  // dejaría un hueco entre el botón Cancelar y el teclado.
+  const [tecladoVisible, setTecladoVisible] = useState(false)
+  useEffect(() => {
+    const mostrar = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow'
+    const ocultar = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide'
+    const subs = [
+      Keyboard.addListener(mostrar, () => setTecladoVisible(true)),
+      Keyboard.addListener(ocultar, () => setTecladoVisible(false)),
+    ]
+    return () => subs.forEach((s) => s.remove())
+  }, [])
   const [datos, setDatos] = useState(null)
   const [loading, setLoading] = useState(true)
   const [refrescando, setRefrescando] = useState(false)
@@ -291,6 +308,15 @@ export default function DashboardScreen({ navigation }) {
     setRefrescando(false)
   }
 
+  // Mismo cálculo que el detalle del cliente: monto total menos lo ya pagado.
+  // Usa los pagos ya cargados, así que no hace falta otra consulta.
+  function saldoDe(cliente) {
+    const pagado = (datos?.pagos || [])
+      .filter(p => p.cliente_id === cliente.id)
+      .reduce((sum, p) => sum + parseFloat(p.monto || 0), 0)
+    return parseFloat(cliente.monto_total || 0) - pagado
+  }
+
   function cerrarModalPago() {
     setModalPago(false)
     setBusqueda('')
@@ -335,7 +361,16 @@ export default function DashboardScreen({ navigation }) {
     >
 
       {/* Modal registro rápido de pago */}
-      <Modal visible={modalPago} transparent animationType="slide">
+      {/* Translúcido para que se dibuje igual en todas las versiones de Android:
+          siempre detrás de la barra, y el margen con insets.bottom la esquiva. */}
+      <Modal
+        visible={modalPago}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        navigationBarTranslucent
+        onRequestClose={cerrarModalPago}
+      >
         <KeyboardAvoidingView
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -349,7 +384,7 @@ export default function DashboardScreen({ navigation }) {
           >
             <TouchableOpacity
               activeOpacity={1}
-              style={styles.modalContainer}
+              style={[styles.modalContainer, { paddingBottom: espaciado.lg + (tecladoVisible ? 0 : insets.bottom) }]}
               accessible={false}
             >
               <View style={styles.modalHandle} />
@@ -385,7 +420,11 @@ export default function DashboardScreen({ navigation }) {
                         cerrarModalPago()
                         navigation.navigate('ClientesTab', {
                           screen: 'NuevoPago',
-                          params: { clienteId: item.id }
+                          params: {
+                            clienteId: item.id,
+                            clienteNombre: item.nombre,
+                            saldoPendiente: saldoDe(item),
+                          }
                         })
                       }}
                       accessibilityRole="button"
@@ -660,7 +699,9 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     padding: espaciado.sm + 4,
     ...tipografia.cuerpo,
   },
-  listaClientes: { maxHeight: 200, marginBottom: espaciado.sm + 4 },
+  // flexShrink: en pantallas chicas con teclado la lista cede alto antes que
+  // empujar el botón Cancelar fuera del cuadro.
+  listaClientes: { maxHeight: 200, flexShrink: 1, marginBottom: espaciado.sm + 4 },
   clienteItem: {
     padding: espaciado.sm + 4,
     borderBottomWidth: 1,

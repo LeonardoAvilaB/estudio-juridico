@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import { View, Text, Platform, TouchableOpacity } from 'react-native'
+import { View, Text, TouchableOpacity } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
-import DateTimePicker from '@react-native-community/datetimepicker'
 import Boton from './Boton'
+import Calendario from './Calendario'
 import CampoTexto from './CampoTexto'
 import { crearEstilos, radios, espaciado, TOUCH_MIN } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
@@ -85,18 +85,16 @@ export default function FormularioPago({
 
   return (
     <View>
-      {mostrarCalendario && (
-        <DateTimePicker
-          value={fecha}
-          mode="date"
-          display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-          onValueChange={(_evento, fechaElegida) => {
-            setMostrarCalendario(false)
-            setFecha(fechaElegida)
-          }}
-          onDismiss={() => setMostrarCalendario(false)}
-        />
-      )}
+      <Calendario
+        visible={mostrarCalendario}
+        titulo="Fecha del pago"
+        valor={fecha}
+        onConfirmar={(fechaElegida) => {
+          setMostrarCalendario(false)
+          setFecha(fechaElegida)
+        }}
+        onCerrar={() => setMostrarCalendario(false)}
+      />
 
       <CampoTexto
         label="Monto (Bs.) *"

@@ -1,18 +1,18 @@
 import { useState, useEffect } from 'react'
 import {
-  View, Text, FlatList, TouchableOpacity, Platform, Animated, RefreshControl,
+  View, Text, FlatList, TouchableOpacity, Animated, RefreshControl,
 } from 'react-native'
 import { supabase, obtenerUsuario } from '../lib/supabase'
 import { formatMonto } from '../lib/utils'
 import { crearEstilos, radios, espaciado, TOUCH_MIN } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
 import { useToast } from '../components/ToastProvider'
-import { aFechaDB, formatearFechaCorta, formatearFechaLarga } from '../lib/fechas'
+import { aFechaDB, formatearFechaCorta } from '../lib/fechas'
+import { formatearRango } from '../lib/calendario'
 import {
-  BarraTotal, Boton, Card, EstadoError, EstadoVacio, SeccionTitulo, SkeletonLista,
+  BarraTotal, Calendario, Card, EstadoError, EstadoVacio, SeccionTitulo, SkeletonLista,
 } from '../components'
 import { Ionicons } from '@expo/vector-icons'
-import DateTimePicker from '@react-native-community/datetimepicker'
 
 const MAX_ESCALONADO = 6
 
@@ -69,8 +69,7 @@ export default function PagosRecientesScreen() {
   const [falloCarga, setFalloCarga] = useState(false)
   const [fechaDesde, setFechaDesde] = useState(null)
   const [fechaHasta, setFechaHasta] = useState(null)
-  const [mostrarDesde, setMostrarDesde] = useState(false)
-  const [mostrarHasta, setMostrarHasta] = useState(false)
+  const [mostrarCalendario, setMostrarCalendario] = useState(false)
   const [filtroActivo, setFiltroActivo] = useState(false)
 
   useEffect(() => {
@@ -100,16 +99,23 @@ export default function PagosRecientesScreen() {
     setRefrescando(false)
   }
 
-  function formatearFechaDisplay(fecha) {
-    if (!fecha) return 'Seleccionar fecha'
-    return formatearFechaLarga(fecha)
-  }
+  const textoPeriodo = filtroActivo
+    ? formatearRango(fechaDesde, fechaHasta)
+    : 'Todas las fechas'
 
-  function aplicarFiltro() {
+  // El calendario entrega el rango ya elegido, así que se filtra al confirmar.
+  function aplicarFiltro({ desde, hasta }) {
+    setMostrarCalendario(false)
+    if (!desde && !hasta) {
+      limpiarFiltro()
+      return
+    }
+    setFechaDesde(desde)
+    setFechaHasta(hasta)
     let resultado = pagos
     // fecha_pago es 'YYYY-MM-DD', así que comparar como texto ordena bien.
-    if (fechaDesde) resultado = resultado.filter(p => p.fecha_pago >= aFechaDB(fechaDesde))
-    if (fechaHasta) resultado = resultado.filter(p => p.fecha_pago <= aFechaDB(fechaHasta))
+    if (desde) resultado = resultado.filter(p => p.fecha_pago >= aFechaDB(desde))
+    if (hasta) resultado = resultado.filter(p => p.fecha_pago <= aFechaDB(hasta))
     setFiltrados(resultado)
     setFiltroActivo(true)
   }
@@ -134,82 +140,42 @@ export default function PagosRecientesScreen() {
 
   return (
     <View style={styles.container}>
-      {mostrarDesde && (
-        <DateTimePicker
-          value={fechaDesde || new Date()}
-          mode="date"
-          display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-          onValueChange={(_evento, fechaElegida) => {
-            setMostrarDesde(false)
-            setFechaDesde(fechaElegida)
-          }}
-          onDismiss={() => setMostrarDesde(false)}
-        />
-      )}
-      {mostrarHasta && (
-        <DateTimePicker
-          value={fechaHasta || new Date()}
-          mode="date"
-          display={Platform.OS === 'ios' ? 'spinner' : 'default'}
-          onValueChange={(_evento, fechaElegida) => {
-            setMostrarHasta(false)
-            setFechaHasta(fechaElegida)
-          }}
-          onDismiss={() => setMostrarHasta(false)}
-        />
-      )}
+      <Calendario
+        visible={mostrarCalendario}
+        modo="rango"
+        titulo="Filtrar por fecha"
+        desde={fechaDesde}
+        hasta={fechaHasta}
+        onConfirmar={aplicarFiltro}
+        onCerrar={() => setMostrarCalendario(false)}
+      />
 
       {/* Filtro */}
       <View style={styles.filtroContainer}>
         <SeccionTitulo icono="calendar-outline">Filtrar por fecha</SeccionTitulo>
+        {/* Un solo campo: el calendario ya elige desde y hasta juntos. */}
         <View style={styles.filtroFila}>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.filtroLabel}>Desde</Text>
-            <TouchableOpacity
-              style={styles.fechaBtn}
-              onPress={() => setMostrarDesde(true)}
-              accessibilityRole="button"
-              accessibilityLabel={`Desde: ${formatearFechaDisplay(fechaDesde)}`}
-            >
-              <Ionicons name="calendar-outline" size={14} color={colors.doradoTexto} />
-              <Text style={[styles.fechaBtnText, !fechaDesde && { color: colors.textoSuave }]}>
-                {formatearFechaDisplay(fechaDesde)}
-              </Text>
-            </TouchableOpacity>
-          </View>
-          <View style={{ flex: 1 }}>
-            <Text style={styles.filtroLabel}>Hasta</Text>
-            <TouchableOpacity
-              style={styles.fechaBtn}
-              onPress={() => setMostrarHasta(true)}
-              accessibilityRole="button"
-              accessibilityLabel={`Hasta: ${formatearFechaDisplay(fechaHasta)}`}
-            >
-              <Ionicons name="calendar-outline" size={14} color={colors.doradoTexto} />
-              <Text style={[styles.fechaBtnText, !fechaHasta && { color: colors.textoSuave }]}>
-                {formatearFechaDisplay(fechaHasta)}
-              </Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-        <View style={styles.filtroFila}>
-          <Boton
-            label="Aplicar filtro"
-            icono="search-outline"
-            variante="secundario"
-            onPress={aplicarFiltro}
-            compacto
-            style={{ flex: 1 }}
-          />
+          <TouchableOpacity
+            style={[styles.fechaBtn, { flex: 1 }]}
+            onPress={() => setMostrarCalendario(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Período: ${textoPeriodo}`}
+          >
+            <Ionicons name="calendar-outline" size={16} color={colors.doradoTexto} />
+            <Text style={[styles.fechaBtnText, !filtroActivo && { color: colors.textoSuave }]}>
+              {textoPeriodo}
+            </Text>
+            <Ionicons name="chevron-down" size={14} color={colors.textoSuave} />
+          </TouchableOpacity>
           {filtroActivo && (
-            <Boton
-              label="Limpiar"
-              icono="close-outline"
-              variante="neutro"
+            <TouchableOpacity
+              style={styles.quitarBtn}
               onPress={limpiarFiltro}
-              compacto
-              style={styles.limpiarBtn}
-            />
+              accessibilityRole="button"
+              accessibilityLabel="Quitar filtro de fecha"
+            >
+              <Ionicons name="close" size={18} color={colors.textoSuave} />
+            </TouchableOpacity>
           )}
         </View>
       </View>
@@ -253,7 +219,6 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     borderBottomColor: colors.borde,
   },
   filtroFila: { flexDirection: 'row', marginBottom: espaciado.sm + 2, gap: espaciado.sm + 4 },
-  filtroLabel: { ...tipografia.secundario, marginBottom: espaciado.xs },
   fechaBtn: {
     minHeight: TOUCH_MIN - 4,
     backgroundColor: colors.superficieAlt,
@@ -265,8 +230,17 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     alignItems: 'center',
     gap: espaciado.sm - 2,
   },
-  fechaBtnText: { ...tipografia.secundario, color: colors.texto, flex: 1 },
-  limpiarBtn: { paddingHorizontal: espaciado.md },
+  fechaBtnText: { ...tipografia.etiqueta, color: colors.texto, flex: 1 },
+  quitarBtn: {
+    width: TOUCH_MIN - 4,
+    minHeight: TOUCH_MIN - 4,
+    borderRadius: radios.md,
+    borderWidth: 1,
+    borderColor: colors.borde,
+    backgroundColor: colors.superficieAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   pagoCard: {
     marginBottom: espaciado.sm + 2,
     flexDirection: 'row',

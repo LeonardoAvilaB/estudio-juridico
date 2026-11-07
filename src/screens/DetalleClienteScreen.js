@@ -449,11 +449,14 @@ export default function DetalleClienteScreen({ route, navigation }) {
               </View>
               <View style={styles.botonesCard}>
                 <BotonTag
-                  label="Editar"
-                  color={colors.info}
+                  label={`Editar pago de Bs. ${formatMonto(pago.monto)}`}
                   onPress={() => navigation.navigate('EditarPago', { pago })}
                 />
-                <BotonTag label="Eliminar" onPress={() => confirmarEliminarPago(pago.id)} />
+                <BotonTag
+                  label={`Eliminar pago de Bs. ${formatMonto(pago.monto)}`}
+                  peligro
+                  onPress={() => confirmarEliminarPago(pago.id)}
+                />
               </View>
             </Card>
           ))
@@ -466,6 +469,7 @@ export default function DetalleClienteScreen({ route, navigation }) {
         icono="add-circle-outline"
         onPress={() => navigation.navigate('NuevoPago', {
           clienteId: cliente.id,
+          clienteNombre: cliente.nombre,
           saldoPendiente: pendiente,
         })}
         style={styles.button}
@@ -542,7 +546,7 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
   },
   tipoTagText: { ...tipografia.secundario, color: colors.doradoTexto, fontWeight: '600' },
   pagoNota: { ...tipografia.secundario, marginTop: 2 },
-  botonesCard: { alignItems: 'flex-end', gap: espaciado.sm - 2, paddingLeft: espaciado.sm },
+  botonesCard: { flexDirection: 'row', gap: espaciado.sm, paddingLeft: espaciado.sm },
   button: {
     marginHorizontal: espaciado.md,
     marginBottom: espaciado.sm,

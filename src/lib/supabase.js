@@ -13,3 +13,10 @@ export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
     detectSessionInUrl: false,
   },
 })
+
+// Lee la sesión guardada en el teléfono, sin ir a la red como auth.getUser().
+// Es seguro para filtrar consultas: las políticas RLS validan el token en el servidor.
+export async function obtenerUsuario() {
+  const { data: { session } } = await supabase.auth.getSession()
+  return session?.user ?? null
+}

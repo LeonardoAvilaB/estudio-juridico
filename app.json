@@ -2,7 +2,13 @@
   "expo": {
     "name": "Avila Gutierrez & Asociados",
     "slug": "estudio-juridico",
-    "version": "1.0.0",
+    "version": "1.0.1",
+    "runtimeVersion": {
+      "policy": "fingerprint"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/6e7a3ed7-00b7-46bf-a929-bb3af0ef2eef"
+    },
     "orientation": "portrait",
     "icon": "./assets/logo.png",
     "userInterfaceStyle": "automatic",
@@ -20,6 +26,7 @@
         "backgroundColor": "#ffffff"
       },
       "package": "com.estudiojuridico.app",
+      "versionCode": 2,
       "softwareKeyboardLayoutMode": "pan"
     },
     "web": {

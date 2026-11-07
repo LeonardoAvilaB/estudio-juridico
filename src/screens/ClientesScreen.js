@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   View, Text, FlatList, Animated, RefreshControl,
 } from 'react-native'
-import { supabase } from '../lib/supabase'
+import { useFocusEffect } from '@react-navigation/native'
+import { supabase, obtenerUsuario } from '../lib/supabase'
 import { formatMonto } from '../lib/utils'
 import { crearEstilos, radios, espaciado } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
@@ -117,11 +118,11 @@ export default function ClientesScreen({ navigation }) {
   const [refrescando, setRefrescando] = useState(false)
   const [falloCarga, setFalloCarga] = useState(false)
 
-  useEffect(() => {
-    fetchClientes()
-    const unsubscribe = navigation.addListener('focus', () => fetchClientes())
-    return unsubscribe
-  }, [navigation])
+  useFocusEffect(
+    useCallback(() => {
+      fetchClientes({ silencioso: true })
+    }, [])
+  )
 
   const filtrados = useMemo(() => {
     let resultado = clientes
@@ -145,10 +146,11 @@ export default function ClientesScreen({ navigation }) {
     return resultado
   }, [busqueda, clientes, estadoFiltro, orden])
 
-  async function fetchClientes({ esRefresco = false } = {}) {
+  // silencioso: actualiza por detrás sin tapar con el esqueleto lo que ya se ve.
+  async function fetchClientes({ esRefresco = false, silencioso = false } = {}) {
     if (esRefresco) setRefrescando(true)
-    else setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    else if (!silencioso) setLoading(true)
+    const user = await obtenerUsuario()
     const { data: clientesData, error } = await supabase
       .from('clientes')
       .select('*, pagos(monto)')

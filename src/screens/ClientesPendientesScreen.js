@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { View, Text, FlatList, Animated, RefreshControl } from 'react-native'
-import { supabase } from '../lib/supabase'
+import { supabase, obtenerUsuario } from '../lib/supabase'
 import { formatMonto } from '../lib/utils'
 import { crearEstilos, espaciado } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
@@ -65,7 +65,7 @@ export default function ClientesPendientesScreen() {
   async function fetchPendientes({ esRefresco = false } = {}) {
     if (esRefresco) setRefrescando(true)
     else setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await obtenerUsuario()
     const { data: clientes, error } = await supabase
       .from('clientes')
       .select('*, pagos(monto)')

@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import {
   View, Text, FlatList, TouchableOpacity, Platform, Animated, RefreshControl,
 } from 'react-native'
-import { supabase } from '../lib/supabase'
+import { supabase, obtenerUsuario } from '../lib/supabase'
 import { formatMonto } from '../lib/utils'
 import { crearEstilos, radios, espaciado, TOUCH_MIN } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
@@ -80,7 +80,7 @@ export default function PagosRecientesScreen() {
   async function fetchPagos({ esRefresco = false } = {}) {
     if (esRefresco) setRefrescando(true)
     else setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await obtenerUsuario()
     const { data, error } = await supabase
       .from('pagos')
       .select('*, clientes!inner(nombre, abogado_id)')

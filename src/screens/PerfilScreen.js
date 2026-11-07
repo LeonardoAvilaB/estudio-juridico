@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { View, Text, ScrollView, TouchableOpacity } from 'react-native'
-import { supabase } from '../lib/supabase'
+import { supabase, obtenerUsuario } from '../lib/supabase'
 import { BarraProgreso, Boton, CampoTexto, Card, ConfirmModal, SeccionTitulo } from '../components'
 import { useToast } from '../components/ToastProvider'
 import { crearEstilos, radios, espaciado, TOUCH_MIN } from '../lib/theme'
@@ -40,15 +40,21 @@ export default function PerfilScreen() {
     let montado = true
 
     async function cargarPerfil() {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await obtenerUsuario()
       if (!montado || !user) return
       setEmail(user.email)
 
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('nombre, telefono, plan, limite_clientes')
-        .eq('id', user.id)
-        .single()
+      const [{ data, error }, { data: clientesData }] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('nombre, telefono, plan, limite_clientes')
+          .eq('id', user.id)
+          .single(),
+        supabase
+          .from('clientes')
+          .select('id')
+          .eq('abogado_id', user.id),
+      ])
       if (!montado) return
       if (error) mostrarToast('No se pudo cargar tu perfil')
       if (data) {
@@ -57,12 +63,6 @@ export default function PerfilScreen() {
         setPlan(data.plan || 'basico')
         setLimiteClientes(data.limite_clientes || 250)
       }
-
-      const { data: clientesData } = await supabase
-        .from('clientes')
-        .select('id')
-        .eq('abogado_id', user.id)
-      if (!montado) return
       setTotalClientes(clientesData?.length || 0)
     }
 
@@ -76,7 +76,7 @@ export default function PerfilScreen() {
       return
     }
     setLoadingPerfil(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await obtenerUsuario()
     const { error } = await supabase
       .from('profiles')
       .update({ nombre, telefono })

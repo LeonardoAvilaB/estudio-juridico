@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import {
   View, Text, TouchableOpacity, FlatList, RefreshControl, KeyboardAvoidingView, Platform,
 } from 'react-native'
-import { supabase } from '../lib/supabase'
+import { supabase, obtenerUsuario } from '../lib/supabase'
 import {
   BotonTag, CampoTexto, Card, ConfirmModal, EstadoVacio, SeccionTitulo, SkeletonLista,
 } from '../components'
@@ -57,7 +57,7 @@ export default function NotasClienteScreen({ route }) {
   async function fetchNotas({ esRefresco = false } = {}) {
     if (esRefresco) setRefrescando(true)
     else setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await obtenerUsuario()
     const { data, error } = await supabase
       .from('notas')
       .select('*, clientes!inner(abogado_id)')

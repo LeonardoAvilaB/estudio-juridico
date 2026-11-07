@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   View, Text, ScrollView, TouchableOpacity, TextInput,
   FlatList, Modal, useWindowDimensions, KeyboardAvoidingView, Platform, Animated,
   RefreshControl,
 } from 'react-native'
-import { supabase } from '../lib/supabase'
+import { useFocusEffect } from '@react-navigation/native'
+import { supabase, obtenerUsuario } from '../lib/supabase'
 import { formatMonto } from '../lib/utils'
 import { crearEstilos, radios, espaciado } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
@@ -164,6 +165,60 @@ function AccesoRapido({ acceso, onPress }) {
   )
 }
 
+function calcularResumen(clientes, misPagos, periodo) {
+  const hoy = new Date()
+  const mesActual = hoy.getMonth()
+  const anioActual = hoy.getFullYear()
+
+  let pagosFiltrados = misPagos
+  if (periodo === 'mes') {
+    pagosFiltrados = misPagos.filter(p => {
+      const f = parsearFechaDB(p.fecha_pago)
+      return f.getMonth() === mesActual && f.getFullYear() === anioActual
+    })
+  } else if (periodo === 'mes_anterior') {
+    const mesPasado = mesActual === 0 ? 11 : mesActual - 1
+    const anioPasado = mesActual === 0 ? anioActual - 1 : anioActual
+    pagosFiltrados = misPagos.filter(p => {
+      const f = parsearFechaDB(p.fecha_pago)
+      return f.getMonth() === mesPasado && f.getFullYear() === anioPasado
+    })
+  } else if (periodo === 'anio') {
+    pagosFiltrados = misPagos.filter(p => {
+      const f = parsearFechaDB(p.fecha_pago)
+      return f.getFullYear() === anioActual
+    })
+  }
+
+  const totalCobrado = clientes.reduce((sum, c) => sum + parseFloat(c.monto_total || 0), 0)
+  const totalRecaudado = pagosFiltrados.reduce((sum, p) => sum + parseFloat(p.monto || 0), 0)
+  const casosActivos = clientes.filter(c => c.estado === 'Activo').length
+  const casosCerrados = clientes.filter(c => c.estado === 'Cerrado').length
+  const casosEspera = clientes.filter(c => c.estado === 'En espera').length
+  const totalRecaudadoGeneral = misPagos.reduce((sum, p) => sum + parseFloat(p.monto || 0), 0)
+  const porCobrar = totalCobrado - totalRecaudadoGeneral
+
+  const graficoData = Array(12).fill(0)
+  misPagos.forEach(p => {
+    const f = parsearFechaDB(p.fecha_pago)
+    if (f.getFullYear() === anioActual) {
+      graficoData[f.getMonth()] += parseFloat(p.monto || 0)
+    }
+  })
+
+  return {
+    stats: {
+      totalCobrado, totalRecaudado, totalRecaudadoGeneral, porCobrar,
+      casosActivos, casosCerrados, casosEspera,
+      totalClientes: clientes.length,
+      // Del período: alimentan el subtítulo y las cifras de apoyo del hero.
+      cantidadPagos: pagosFiltrados.length,
+      promedioPago: pagosFiltrados.length ? totalRecaudado / pagosFiltrados.length : 0,
+    },
+    graficoData,
+  }
+}
+
 export default function DashboardScreen({ navigation }) {
   const { colors, tipografia, sombras } = useTema()
   const styles = usarEstilos(colors, tipografia, sombras)
@@ -178,100 +233,59 @@ export default function DashboardScreen({ navigation }) {
     }
   }, [screenWidth])
   const mostrarToast = useToast()
-  const [stats, setStats] = useState(null)
+  const [datos, setDatos] = useState(null)
   const [loading, setLoading] = useState(true)
   const [refrescando, setRefrescando] = useState(false)
   const [periodo, setPeriodo] = useState('mes')
-  const [graficoData, setGraficoData] = useState(null)
   const [modalPago, setModalPago] = useState(false)
   const [busqueda, setBusqueda] = useState('')
-  const [todosClientes, setTodosClientes] = useState([])
   // Mes que sigue el deslizador del gráfico; arranca en el mes en curso.
   const [mesGrafico, setMesGrafico] = useState(() => new Date().getMonth())
 
-  useEffect(() => {
-    fetchStats()
-    const unsubscribe = navigation.addListener('focus', () => fetchStats())
-    return unsubscribe
-  }, [navigation, periodo])
+  useFocusEffect(
+    useCallback(() => {
+      fetchStats({ silencioso: true })
+    }, [])
+  )
+
+  // Cambiar de período solo recalcula: los pagos ya están en memoria.
+  const resumen = useMemo(
+    () => (datos ? calcularResumen(datos.clientes, datos.pagos, periodo) : null),
+    [datos, periodo]
+  )
+  const stats = resumen?.stats
+  const graficoData = resumen?.graficoData
 
   const clientesFiltrados = useMemo(() => {
-    if (busqueda.trim() === '') return []
+    if (busqueda.trim() === '' || !datos) return []
     const texto = busqueda.toLowerCase()
-    return todosClientes.filter(c => c.nombre.toLowerCase().includes(texto))
-  }, [busqueda, todosClientes])
+    return datos.clientes.filter(c => c.nombre.toLowerCase().includes(texto))
+  }, [busqueda, datos])
 
-  async function fetchStats({ esRefresco = false } = {}) {
+  // silencioso: actualiza por detrás sin tapar con el esqueleto lo que ya se ve.
+  async function fetchStats({ esRefresco = false, silencioso = false } = {}) {
     if (esRefresco) setRefrescando(true)
-    else setLoading(true)
+    else if (!silencioso) setLoading(true)
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      const { data: clientes } = await supabase
-        .from('clientes')
-        .select('*')
-        .eq('abogado_id', user.id)
-      const { data: misPagos, error: errorPagos } = await supabase
-        .from('pagos')
-        .select('*, clientes!inner(abogado_id)')
-        .eq('clientes.abogado_id', user.id)
+      const user = await obtenerUsuario()
+      const [{ data: clientes }, { data: pagos, error: errorPagos }] = await Promise.all([
+        supabase
+          .from('clientes')
+          .select('*')
+          .eq('abogado_id', user.id),
+        supabase
+          .from('pagos')
+          .select('*, clientes!inner(abogado_id)')
+          .eq('clientes.abogado_id', user.id),
+      ])
 
-      if (errorPagos || !clientes || !misPagos) {
+      if (errorPagos || !clientes || !pagos) {
         throw new Error('No se pudo cargar el resumen')
       }
-      setTodosClientes(clientes)
-
-      const hoy = new Date()
-      const mesActual = hoy.getMonth()
-      const anioActual = hoy.getFullYear()
-
-      let pagosFiltrados = misPagos
-      if (periodo === 'mes') {
-        pagosFiltrados = misPagos.filter(p => {
-          const f = parsearFechaDB(p.fecha_pago)
-          return f.getMonth() === mesActual && f.getFullYear() === anioActual
-        })
-      } else if (periodo === 'mes_anterior') {
-        const mesPasado = mesActual === 0 ? 11 : mesActual - 1
-        const anioPasado = mesActual === 0 ? anioActual - 1 : anioActual
-        pagosFiltrados = misPagos.filter(p => {
-          const f = parsearFechaDB(p.fecha_pago)
-          return f.getMonth() === mesPasado && f.getFullYear() === anioPasado
-        })
-      } else if (periodo === 'anio') {
-        pagosFiltrados = misPagos.filter(p => {
-          const f = parsearFechaDB(p.fecha_pago)
-          return f.getFullYear() === anioActual
-        })
-      }
-
-      const totalCobrado = clientes.reduce((sum, c) => sum + parseFloat(c.monto_total || 0), 0)
-      const totalRecaudado = pagosFiltrados.reduce((sum, p) => sum + parseFloat(p.monto || 0), 0)
-      const casosActivos = clientes.filter(c => c.estado === 'Activo').length
-      const casosCerrados = clientes.filter(c => c.estado === 'Cerrado').length
-      const casosEspera = clientes.filter(c => c.estado === 'En espera').length
-      const totalRecaudadoGeneral = misPagos.reduce((sum, p) => sum + parseFloat(p.monto || 0), 0)
-      const porCobrar = totalCobrado - totalRecaudadoGeneral
-
-      setStats({
-        totalCobrado, totalRecaudado, totalRecaudadoGeneral, porCobrar,
-        casosActivos, casosCerrados, casosEspera,
-        totalClientes: clientes.length,
-        // Del período: alimentan el subtítulo y las cifras de apoyo del hero.
-        cantidadPagos: pagosFiltrados.length,
-        promedioPago: pagosFiltrados.length ? totalRecaudado / pagosFiltrados.length : 0,
-      })
-
-      const datosPorMes = Array(12).fill(0)
-      misPagos.forEach(p => {
-        const f = parsearFechaDB(p.fecha_pago)
-        if (f.getFullYear() === anioActual) {
-          datosPorMes[f.getMonth()] += parseFloat(p.monto || 0)
-        }
-      })
-      setGraficoData(datosPorMes)
+      setDatos({ clientes, pagos })
     } catch (e) {
+      // Si ya había datos se conservan: un fallo de fondo no debe vaciar la pantalla.
       mostrarToast(e.message)
-      setStats(null)
     }
     setLoading(false)
     setRefrescando(false)

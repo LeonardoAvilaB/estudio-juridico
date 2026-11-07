@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import {
   View, Text, TouchableOpacity, ScrollView, Platform, RefreshControl,
 } from 'react-native'
-import { supabase } from '../lib/supabase'
+import { useFocusEffect } from '@react-navigation/native'
+import { supabase, obtenerUsuario } from '../lib/supabase'
 import * as Print from 'expo-print'
 import * as Sharing from 'expo-sharing'
 import {
@@ -33,16 +34,17 @@ export default function DetalleClienteScreen({ route, navigation }) {
   const [modalPDF, setModalPDF] = useState(false)
   const [modalTipoPago, setModalTipoPago] = useState({ visible: false, pagoId: null, tipoActual: null })
 
-  useEffect(() => {
-    fetchPagos()
-    const unsubscribe = navigation.addListener('focus', () => fetchPagos())
-    return unsubscribe
-  }, [navigation])
+  useFocusEffect(
+    useCallback(() => {
+      fetchPagos({ silencioso: true })
+    }, [])
+  )
 
-  async function fetchPagos({ esRefresco = false } = {}) {
+  // silencioso: actualiza por detrás sin tapar con el esqueleto lo que ya se ve.
+  async function fetchPagos({ esRefresco = false, silencioso = false } = {}) {
     if (esRefresco) setRefrescando(true)
-    else setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    else if (!silencioso) setLoading(true)
+    const user = await obtenerUsuario()
     const { data, error } = await supabase
       .from('pagos')
       .select('*, clientes!inner(abogado_id)')
@@ -68,7 +70,7 @@ export default function DetalleClienteScreen({ route, navigation }) {
     if (modal.tipo === 'pago') {
       const { error } = await supabase.from('pagos').delete().eq('id', modal.id)
       if (error) mostrarToast('No se pudo eliminar el pago')
-      else fetchPagos()
+      else fetchPagos({ silencioso: true })
     } else if (modal.tipo === 'cliente') {
       const { error } = await supabase.from('clientes').delete().eq('id', modal.id)
       if (error) mostrarToast('No se pudo eliminar el cliente')
@@ -85,7 +87,7 @@ export default function DetalleClienteScreen({ route, navigation }) {
       mostrarToast('No se pudo cambiar el tipo de pago')
     } else {
       setModalTipoPago({ visible: false, pagoId: null, tipoActual: nuevoTipo })
-      fetchPagos()
+      fetchPagos({ silencioso: true })
     }
   }
 
@@ -93,19 +95,20 @@ export default function DetalleClienteScreen({ route, navigation }) {
     const totalPagado = pagos.reduce((sum, p) => sum + parseFloat(p.monto), 0)
     const pendiente = parseFloat(cliente.monto_total) - totalPagado
 
-    const { data: { user } } = await supabase.auth.getUser()
-    const { data: perfil } = await supabase
-      .from('profiles')
-      .select('nombre, email, telefono')
-      .eq('id', user.id)
-      .single()
-
-    const { data: notasCliente } = await supabase
-      .from('notas')
-      .select('*, clientes!inner(abogado_id)')
-      .eq('cliente_id', cliente.id)
-      .eq('clientes.abogado_id', user.id)
-      .order('created_at', { ascending: false })
+    const user = await obtenerUsuario()
+    const [{ data: perfil }, { data: notasCliente }] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('nombre, email, telefono')
+        .eq('id', user.id)
+        .single(),
+      supabase
+        .from('notas')
+        .select('*, clientes!inner(abogado_id)')
+        .eq('cliente_id', cliente.id)
+        .eq('clientes.abogado_id', user.id)
+        .order('created_at', { ascending: false }),
+    ])
 
     const fechaHoy = new Date().toLocaleDateString('es-BO', {
       year: 'numeric', month: 'long', day: 'numeric'

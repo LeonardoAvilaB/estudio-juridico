@@ -3,11 +3,13 @@ import { View, Text, TouchableOpacity } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import Boton from './Boton'
 import Calendario from './Calendario'
+import CampoMonto from './CampoMonto'
 import CampoTexto from './CampoTexto'
 import { crearEstilos, radios, espaciado, TOUCH_MIN } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
 import { aFechaDB, formatearFechaCorta } from '../lib/fechas'
 import { formatMonto } from '../lib/utils'
+import { digitosAMonto, montoADigitos, validarMonto } from '../lib/montos'
 
 const TIPOS_PAGO = [
   { valor: 'Efectivo', icono: 'cash-outline' },
@@ -34,8 +36,8 @@ export default function FormularioPago({
 }) {
   const { colors, tipografia, sombras } = useTema()
   const styles = usarEstilos(colors, tipografia, sombras)
-  const montoInicial =
-    inicial.monto !== undefined && inicial.monto !== null ? String(inicial.monto) : ''
+  // Solo dígitos ('1500'): CampoMonto pone los puntos de miles al mostrar.
+  const montoInicial = montoADigitos(inicial.monto)
   const fechaInicial = inicial.fecha || new Date()
 
   const [monto, setMonto] = useState(montoInicial)
@@ -57,26 +59,23 @@ export default function FormularioPago({
     if (onSucioChange) onSucioChange(sucio)
   }, [sucio])
 
-  const montoNumero = parseFloat(monto)
+  const montoNumero = digitosAMonto(monto)
   const excedeSaldo =
     saldoPendiente !== undefined &&
     saldoPendiente !== null &&
-    !isNaN(montoNumero) &&
+    montoNumero > 0 &&
     montoNumero > saldoPendiente
 
   function enviar() {
     // Antes un monto vacío hacía un `return` mudo: el botón no respondía y no
     // había forma de saber por qué.
-    if (!monto.trim()) {
-      setErrorMonto('Ingresa el monto del pago')
-      return
-    }
-    if (isNaN(parseFloat(monto))) {
-      setErrorMonto('El monto debe ser un número')
+    const error = validarMonto(monto, 'Ingresa el monto del pago')
+    if (error) {
+      setErrorMonto(error)
       return
     }
     onGuardar({
-      monto: parseFloat(monto),
+      monto: digitosAMonto(monto),
       fecha_pago: aFechaDB(fecha),
       notas,
       tipo_pago: tipoPago,
@@ -96,12 +95,10 @@ export default function FormularioPago({
         onCerrar={() => setMostrarCalendario(false)}
       />
 
-      <CampoTexto
+      <CampoMonto
         label="Monto (Bs.) *"
         value={monto}
         onChangeText={(t) => { setMonto(t); setErrorMonto(null) }}
-        keyboardType="numeric"
-        iconoIzquierda="currency-usd"
         colorIconoIzquierda={colors.doradoTexto}
         textoError={errorMonto}
         textoAviso={

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { View, Text } from 'react-native'
 import Boton from './Boton'
+import CampoMonto from './CampoMonto'
 import CampoTexto from './CampoTexto'
 import { crearEstilos, espaciado } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
+import { digitosAMonto, montoADigitos, validarMonto } from '../lib/montos'
 
 const ESTADOS = ['Activo', 'En espera', 'Cerrado']
 
@@ -28,10 +30,8 @@ export default function FormularioCliente({
   const { colors, tipografia, sombras } = useTema()
   const styles = usarEstilos(colors, tipografia, sombras)
 
-  const montoInicial =
-    inicial.monto_total !== undefined && inicial.monto_total !== null
-      ? String(inicial.monto_total)
-      : ''
+  // Solo dígitos ('15000'): CampoMonto pone los puntos de miles al mostrar.
+  const montoInicial = montoADigitos(inicial.monto_total)
 
   const [nombre, setNombre] = useState(inicial.nombre || '')
   const [telefono, setTelefono] = useState(inicial.telefono || '')
@@ -58,8 +58,8 @@ export default function FormularioCliente({
   function validar() {
     const nuevos = {}
     if (!nombre.trim()) nuevos.nombre = 'Ingresa el nombre del cliente'
-    if (!monto.trim()) nuevos.monto = 'Ingresa el monto del servicio'
-    else if (isNaN(parseFloat(monto))) nuevos.monto = 'El monto debe ser un número'
+    const errorMonto = validarMonto(monto, 'Ingresa el monto del servicio')
+    if (errorMonto) nuevos.monto = errorMonto
     setErrores(nuevos)
     return Object.keys(nuevos).length === 0
   }
@@ -75,7 +75,7 @@ export default function FormularioCliente({
       nombre,
       telefono,
       descripcion_caso: caso,
-      monto_total: parseFloat(monto),
+      monto_total: digitosAMonto(monto),
       estado,
     })
   }
@@ -110,12 +110,12 @@ export default function FormularioCliente({
         multilinea
       />
 
-      <CampoTexto
+      <CampoMonto
         ref={refMonto}
         label="Monto del servicio (Bs.) *"
         value={monto}
         onChangeText={(t) => { setMonto(t); limpiarError('monto') }}
-        keyboardType="numeric"
+        colorIconoIzquierda={colors.doradoTexto}
         textoError={errores.monto}
         returnKeyType="done"
         onSubmitEditing={enviar}

@@ -26,3 +26,27 @@ export async function llamar(telefono, onError) {
     if (onError) onError('No se pudo abrir el teléfono')
   }
 }
+
+/**
+ * Número para WhatsApp: formato internacional, sin "+" ni separadores, como
+ * pide wa.me. Un celular boliviano guardado sin código de país (8 dígitos)
+ * recibe el 591 adelante.
+ */
+export function numeroWhatsApp(telefono) {
+  const numero = numeroParaLlamar(telefono)?.replace(/^\+/, '')
+  if (!numero) return null
+  return numero.length === 8 ? `591${numero}` : numero
+}
+
+export async function abrirWhatsApp(telefono, onError) {
+  const numero = numeroWhatsApp(telefono)
+  if (!numero) {
+    if (onError) onError('El teléfono guardado no parece válido')
+    return
+  }
+  try {
+    await Linking.openURL(`https://wa.me/${numero}`)
+  } catch {
+    if (onError) onError('No se pudo abrir WhatsApp')
+  }
+}

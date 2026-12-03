@@ -16,10 +16,12 @@ export default function HeroCard({ etiqueta, icono, children, subtitulo, secunda
   const styles = usarEstilos(colors, tipografia, sombras)
   return (
     <LinearGradient
-      colors={[colors.oscuro, colors.oscuroSuave]}
+      // En oscuro el negro de siempre se confunde con las cards: un degradé con
+      // un toque de dorado y un canto dorado fino lo devuelven al frente.
+      colors={colors.esquema === 'oscuro' ? ['#2B2415', colors.oscuro] : [colors.oscuro, colors.oscuroSuave]}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 1 }}
-      style={[styles.card, style]}
+      style={[styles.card, colors.esquema === 'oscuro' && styles.cardOscuro, style]}
     >
       <View style={styles.encabezado}>
         <Text style={styles.etiqueta}>{etiqueta.toUpperCase()}</Text>
@@ -53,10 +55,9 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
   card: {
     borderRadius: radios.lg,
     padding: espaciado.lg - 4,
-    borderLeftWidth: 4,
-    borderLeftColor: colors.dorado,
     ...sombras.nivel3,
   },
+  cardOscuro: { borderWidth: 1, borderColor: 'rgba(201, 168, 76, 0.3)' },
   encabezado: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -64,7 +65,8 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     marginBottom: espaciado.sm,
   },
   etiqueta: tipografia.heroEtiqueta,
-  subtitulo: { ...tipografia.secundario, color: colors.borde, marginTop: espaciado.xs },
+  // El hero es negro en los dos temas: el texto secundario usa un tono fijo.
+  subtitulo: { ...tipografia.secundario, color: colors.sobreOscuroSuave, marginTop: espaciado.xs },
   separador: {
     height: 1,
     backgroundColor: 'rgba(255,255,255,0.12)',
@@ -78,6 +80,6 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     paddingLeft: espaciado.md,
     marginLeft: espaciado.md,
   },
-  secundariaLabel: { ...tipografia.micro, color: colors.textoSuave, marginBottom: espaciado.xs },
+  secundariaLabel: { ...tipografia.micro, color: colors.sobreOscuroSuave, marginBottom: espaciado.xs },
   secundariaValor: { ...tipografia.montoPequeno, color: colors.sobreOscuro },
 }))

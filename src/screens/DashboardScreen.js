@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   View, Text, ScrollView, TouchableOpacity, TextInput,
-  FlatList, Modal, useWindowDimensions, KeyboardAvoidingView, Platform, Animated,
+  FlatList, Modal, useWindowDimensions, KeyboardAvoidingView, Keyboard, Platform, Animated,
   RefreshControl,
 } from 'react-native'
-import { supabase } from '../lib/supabase'
-import { formatMonto } from '../lib/utils'
+import { useFocusEffect } from '@react-navigation/native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { supabase, obtenerUsuario } from '../lib/supabase'
+import { formatMonto, saldoCliente } from '../lib/utils'
 import { crearEstilos, radios, espaciado } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
 import { parsearFechaDB } from '../lib/fechas'
 import {
-  BarraSegmentada, Boton, Card, Chip, EstadoError, EstadoVacio, HeroCard, SeccionTitulo,
+  BarraSegmentada, Boton, Card, Chip, EstadoError, EstadoVacio, HeroCard,
   SelectorMes, Skeleton,
 } from '../components'
 import { useToast } from '../components/ToastProvider'
@@ -33,8 +35,20 @@ const MESES_LARGOS = [
 
 // Los colores de cada acceso salen de la paleta activa, así que se arma en el
 // render y no como constante de módulo.
+//
+// Jerarquía con la paleta de la marca: "Registrar pago" es la acción principal
+// y va en dorado lleno; las otras acciones en dorado suave; el rojo queda solo
+// para la alerta de saldos pendientes.
 function crearAccesos(colors) {
   return [
+    {
+      id: 'registrarPago',
+      icono: 'cash-outline',
+      color: colors.sobreDorado,
+      fondo: colors.dorado,
+      titulo: 'Registrar pago',
+      subtitulo: 'Busca un cliente y registra su pago',
+    },
     {
       id: 'nuevoCliente',
       icono: 'person-add-outline',
@@ -44,19 +58,11 @@ function crearAccesos(colors) {
       subtitulo: 'Registrar un nuevo cliente',
     },
     {
-      id: 'registrarPago',
-      icono: 'cash-outline',
-      color: colors.exito,
-      fondo: colors.exitoFondo,
-      titulo: 'Registrar pago',
-      subtitulo: 'Busca un cliente y registra su pago',
-    },
-    {
       id: 'pagosRecientes',
       icono: 'receipt-outline',
-      color: colors.info,
-      fondo: colors.infoFondo,
-      titulo: 'Pagos recientes',
+      color: colors.doradoTexto,
+      fondo: colors.doradoFondo,
+      titulo: 'Pagos',
       subtitulo: 'Ver historial de pagos registrados',
     },
     {
@@ -64,10 +70,28 @@ function crearAccesos(colors) {
       icono: 'alert-circle-outline',
       color: colors.error,
       fondo: colors.errorFondo,
-      titulo: 'Clientes pendientes',
+      titulo: 'Pendientes',
       subtitulo: 'Ver clientes con saldo por cobrar',
     },
   ]
+}
+
+/**
+ * Escala "redonda" para el eje Y: 4 secciones con un paso de 1, 2, 2.5 o 5 por
+ * una potencia de 10. Antes el máximo era el mayor mes por 1.15, y el eje
+ * mostraba cifras como 7244, 5433, 3622 y 1811.
+ */
+function escalaRedonda(max, secciones = 4) {
+  const bruto = Math.max(max, 100) / secciones
+  const potencia = 10 ** Math.floor(Math.log10(bruto))
+  const paso = [1, 2, 2.5, 5, 10].map((m) => m * potencia).find((p) => p >= bruto)
+  return { maxValue: paso * secciones, stepValue: paso, noOfSections: secciones }
+}
+
+// 1000 -> "1 mil", 2500 -> "2,5 mil"
+function enMiles(valor) {
+  const n = Number(valor)
+  return n >= 1000 ? `${String(n / 1000).replace('.', ',')} mil` : String(valor)
 }
 
 /**
@@ -116,7 +140,7 @@ function SkeletonResumen() {
 
       <View style={styles.skeletonHero}>
         <Skeleton ancho={130} alto={11} />
-        <Skeleton ancho="65%" alto={32} style={{ marginTop: espaciado.sm + 4 }} />
+        <Skeleton ancho="65%" alto={32} style={{ marginTop: espaciado.ms }} />
         <Skeleton ancho="45%" alto={11} style={{ marginTop: espaciado.sm }} />
       </View>
 
@@ -124,7 +148,7 @@ function SkeletonResumen() {
         <Card key={i} sinAcento radio={radios.lg} style={styles.bloque}>
           <Skeleton ancho="45%" alto={13} />
           <Skeleton ancho="100%" alto={10} radio={radios.sm} style={{ marginTop: espaciado.md }} />
-          <Skeleton ancho="70%" alto={11} style={{ marginTop: espaciado.sm + 4 }} />
+          <Skeleton ancho="70%" alto={11} style={{ marginTop: espaciado.ms }} />
         </Card>
       ))}
 
@@ -137,31 +161,101 @@ function SkeletonResumen() {
 }
 
 /**
- * Baldosa de acceso rápido.
- *
- * Antes eran cuatro filas idénticas de ancho completo que se comían el último
- * tercio de la pantalla y obligaban a scrollear. En grilla de dos columnas
- * entran en la mitad del espacio y se recorren de un vistazo.
+ * Acceso rápido: círculo con ícono y rótulo corto, en una fila de cuatro bajo
+ * el hero. Antes eran baldosas en grilla al final de la pantalla, después del
+ * gráfico, fuera de la primera vista.
  */
 function AccesoRapido({ acceso, onPress }) {
   const { colors, tipografia, sombras } = useTema()
   const styles = usarEstilos(colors, tipografia, sombras)
 
   return (
-    <Card
+    <TouchableOpacity
       onPress={onPress}
-      nivel={1}
       style={styles.acceso}
       accessibilityRole="button"
       accessibilityLabel={`${acceso.titulo}. ${acceso.subtitulo}`}
     >
       <View style={[styles.accesoIcono, { backgroundColor: acceso.fondo }]}>
-        <Ionicons name={acceso.icono} size={20} color={acceso.color} />
+        <Ionicons name={acceso.icono} size={22} color={acceso.color} />
       </View>
-      <Text style={styles.accesoTitulo} numberOfLines={1}>{acceso.titulo}</Text>
-      <Text style={styles.accesoSubtitulo} numberOfLines={2}>{acceso.subtitulo}</Text>
-    </Card>
+      <Text style={styles.accesoTitulo} numberOfLines={2}>{acceso.titulo}</Text>
+    </TouchableOpacity>
   )
+}
+
+// `extras` son las ganancias extra (sección Extras): se suman a lo recaudado del
+// período y al gráfico, pero no a la cartera de clientes.
+function calcularResumen(clientes, misPagos, extras, periodo) {
+  const hoy = new Date()
+  const mesActual = hoy.getMonth()
+  const anioActual = hoy.getFullYear()
+
+  function enPeriodo(fechaDB) {
+    const f = parsearFechaDB(fechaDB)
+    if (periodo === 'mes') return f.getMonth() === mesActual && f.getFullYear() === anioActual
+    if (periodo === 'mes_anterior') {
+      const mesPasado = mesActual === 0 ? 11 : mesActual - 1
+      const anioPasado = mesActual === 0 ? anioActual - 1 : anioActual
+      return f.getMonth() === mesPasado && f.getFullYear() === anioPasado
+    }
+    if (periodo === 'anio') return f.getFullYear() === anioActual
+    return true
+  }
+
+  const pagosFiltrados = misPagos.filter(p => enPeriodo(p.fecha_pago))
+  const extrasFiltrados = extras.filter(e => enPeriodo(e.fecha))
+
+  const totalCobrado = clientes.reduce((sum, c) => sum + parseFloat(c.monto_total || 0), 0)
+  const totalHonorarios = pagosFiltrados.reduce((sum, p) => sum + parseFloat(p.monto || 0), 0)
+  const totalExtras = extrasFiltrados.reduce((sum, e) => sum + parseFloat(e.monto || 0), 0)
+  const totalRecaudado = totalHonorarios + totalExtras
+  const casosActivos = clientes.filter(c => c.estado === 'Activo').length
+  const casosCerrados = clientes.filter(c => c.estado === 'Cerrado').length
+  const casosEspera = clientes.filter(c => c.estado === 'En espera').length
+  const totalRecaudadoGeneral = misPagos.reduce((sum, p) => sum + parseFloat(p.monto || 0), 0)
+
+  // Por cobrar se suma cliente por cliente: los "Cerrado" no aportan su resto
+  // (ya no se cobra) y va aparte como "Sin cobrar".
+  const pagadoPorCliente = {}
+  misPagos.forEach(p => {
+    pagadoPorCliente[p.cliente_id] = (pagadoPorCliente[p.cliente_id] || 0) + parseFloat(p.monto || 0)
+  })
+  let porCobrar = 0
+  let sinCobrar = 0
+  clientes.forEach(c => {
+    const saldo = saldoCliente(c, pagadoPorCliente[c.id] || 0)
+    porCobrar += saldo.pendiente
+    sinCobrar += saldo.sinCobrar
+  })
+
+  const graficoData = Array(12).fill(0)
+  misPagos.forEach(p => {
+    const f = parsearFechaDB(p.fecha_pago)
+    if (f.getFullYear() === anioActual) {
+      graficoData[f.getMonth()] += parseFloat(p.monto || 0)
+    }
+  })
+  extras.forEach(e => {
+    const f = parsearFechaDB(e.fecha)
+    if (f.getFullYear() === anioActual) {
+      graficoData[f.getMonth()] += parseFloat(e.monto || 0)
+    }
+  })
+
+  return {
+    stats: {
+      totalCobrado, totalRecaudado, totalRecaudadoGeneral, porCobrar, sinCobrar,
+      casosActivos, casosCerrados, casosEspera,
+      totalClientes: clientes.length,
+      // Del período: alimentan el subtítulo y las cifras de apoyo del hero.
+      totalHonorarios,
+      totalExtras,
+      cantidadPagos: pagosFiltrados.length,
+      cantidadExtras: extrasFiltrados.length,
+    },
+    graficoData,
+  }
 }
 
 export default function DashboardScreen({ navigation }) {
@@ -171,110 +265,100 @@ export default function DashboardScreen({ navigation }) {
   // ancho real al rotar el dispositivo o redimensionar la ventana en web.
   const { width: screenWidth } = useWindowDimensions()
   const anchoGrafico = useMemo(() => {
-    const interior = screenWidth - 4 * espaciado.md - 40
+    // 44 = ancho reservado para las etiquetas del eje Y ("8 mil").
+    const interior = screenWidth - 4 * espaciado.md - 44
     return {
       inicial: 12,
       paso: Math.max((interior - 12) / (MESES.length - 1), 16),
     }
   }, [screenWidth])
   const mostrarToast = useToast()
-  const [stats, setStats] = useState(null)
+  // Alto de la barra de navegación del teléfono (gestos o botones): cambia según
+  // el modelo, así que el cuadro de pago rápido lo suma a su margen inferior.
+  const insets = useSafeAreaInsets()
+  // Con el teclado abierto la barra queda tapada: ahí el margen extra solo
+  // dejaría un hueco entre el botón Cancelar y el teclado.
+  const [tecladoVisible, setTecladoVisible] = useState(false)
+  useEffect(() => {
+    const mostrar = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow'
+    const ocultar = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide'
+    const subs = [
+      Keyboard.addListener(mostrar, () => setTecladoVisible(true)),
+      Keyboard.addListener(ocultar, () => setTecladoVisible(false)),
+    ]
+    return () => subs.forEach((s) => s.remove())
+  }, [])
+  const [datos, setDatos] = useState(null)
   const [loading, setLoading] = useState(true)
   const [refrescando, setRefrescando] = useState(false)
   const [periodo, setPeriodo] = useState('mes')
-  const [graficoData, setGraficoData] = useState(null)
   const [modalPago, setModalPago] = useState(false)
   const [busqueda, setBusqueda] = useState('')
-  const [todosClientes, setTodosClientes] = useState([])
   // Mes que sigue el deslizador del gráfico; arranca en el mes en curso.
   const [mesGrafico, setMesGrafico] = useState(() => new Date().getMonth())
 
-  useEffect(() => {
-    fetchStats()
-    const unsubscribe = navigation.addListener('focus', () => fetchStats())
-    return unsubscribe
-  }, [navigation, periodo])
+  useFocusEffect(
+    useCallback(() => {
+      fetchStats({ silencioso: true })
+    }, [])
+  )
+
+  // Cambiar de período solo recalcula: los pagos ya están en memoria.
+  const resumen = useMemo(
+    () => (datos ? calcularResumen(datos.clientes, datos.pagos, datos.extras, periodo) : null),
+    [datos, periodo]
+  )
+  const stats = resumen?.stats
+  const graficoData = resumen?.graficoData
 
   const clientesFiltrados = useMemo(() => {
-    if (busqueda.trim() === '') return []
+    if (busqueda.trim() === '' || !datos) return []
     const texto = busqueda.toLowerCase()
-    return todosClientes.filter(c => c.nombre.toLowerCase().includes(texto))
-  }, [busqueda, todosClientes])
+    return datos.clientes.filter(c => c.nombre.toLowerCase().includes(texto))
+  }, [busqueda, datos])
 
-  async function fetchStats({ esRefresco = false } = {}) {
+  // silencioso: actualiza por detrás sin tapar con el esqueleto lo que ya se ve.
+  async function fetchStats({ esRefresco = false, silencioso = false } = {}) {
     if (esRefresco) setRefrescando(true)
-    else setLoading(true)
+    else if (!silencioso) setLoading(true)
     try {
-      const { data: { user } } = await supabase.auth.getUser()
-      const { data: clientes } = await supabase
-        .from('clientes')
-        .select('*')
-        .eq('abogado_id', user.id)
-      const { data: misPagos, error: errorPagos } = await supabase
-        .from('pagos')
-        .select('*, clientes!inner(abogado_id)')
-        .eq('clientes.abogado_id', user.id)
+      const user = await obtenerUsuario()
+      const [{ data: clientes }, { data: pagos, error: errorPagos }, { data: extras }] = await Promise.all([
+        supabase
+          .from('clientes')
+          .select('*')
+          .eq('abogado_id', user.id),
+        supabase
+          .from('pagos')
+          .select('*, clientes!inner(abogado_id)')
+          .eq('clientes.abogado_id', user.id),
+        // Si la tabla todavía no existe (falta correr supabase/extras.sql), el
+        // error se ignora y el resumen sigue funcionando sin extras.
+        supabase
+          .from('ingresos_extra')
+          .select('monto, fecha')
+          .eq('abogado_id', user.id),
+      ])
 
-      if (errorPagos || !clientes || !misPagos) {
+      if (errorPagos || !clientes || !pagos) {
         throw new Error('No se pudo cargar el resumen')
       }
-      setTodosClientes(clientes)
-
-      const hoy = new Date()
-      const mesActual = hoy.getMonth()
-      const anioActual = hoy.getFullYear()
-
-      let pagosFiltrados = misPagos
-      if (periodo === 'mes') {
-        pagosFiltrados = misPagos.filter(p => {
-          const f = parsearFechaDB(p.fecha_pago)
-          return f.getMonth() === mesActual && f.getFullYear() === anioActual
-        })
-      } else if (periodo === 'mes_anterior') {
-        const mesPasado = mesActual === 0 ? 11 : mesActual - 1
-        const anioPasado = mesActual === 0 ? anioActual - 1 : anioActual
-        pagosFiltrados = misPagos.filter(p => {
-          const f = parsearFechaDB(p.fecha_pago)
-          return f.getMonth() === mesPasado && f.getFullYear() === anioPasado
-        })
-      } else if (periodo === 'anio') {
-        pagosFiltrados = misPagos.filter(p => {
-          const f = parsearFechaDB(p.fecha_pago)
-          return f.getFullYear() === anioActual
-        })
-      }
-
-      const totalCobrado = clientes.reduce((sum, c) => sum + parseFloat(c.monto_total || 0), 0)
-      const totalRecaudado = pagosFiltrados.reduce((sum, p) => sum + parseFloat(p.monto || 0), 0)
-      const casosActivos = clientes.filter(c => c.estado === 'Activo').length
-      const casosCerrados = clientes.filter(c => c.estado === 'Cerrado').length
-      const casosEspera = clientes.filter(c => c.estado === 'En espera').length
-      const totalRecaudadoGeneral = misPagos.reduce((sum, p) => sum + parseFloat(p.monto || 0), 0)
-      const porCobrar = totalCobrado - totalRecaudadoGeneral
-
-      setStats({
-        totalCobrado, totalRecaudado, totalRecaudadoGeneral, porCobrar,
-        casosActivos, casosCerrados, casosEspera,
-        totalClientes: clientes.length,
-        // Del período: alimentan el subtítulo y las cifras de apoyo del hero.
-        cantidadPagos: pagosFiltrados.length,
-        promedioPago: pagosFiltrados.length ? totalRecaudado / pagosFiltrados.length : 0,
-      })
-
-      const datosPorMes = Array(12).fill(0)
-      misPagos.forEach(p => {
-        const f = parsearFechaDB(p.fecha_pago)
-        if (f.getFullYear() === anioActual) {
-          datosPorMes[f.getMonth()] += parseFloat(p.monto || 0)
-        }
-      })
-      setGraficoData(datosPorMes)
+      setDatos({ clientes, pagos, extras: extras || [] })
     } catch (e) {
+      // Si ya había datos se conservan: un fallo de fondo no debe vaciar la pantalla.
       mostrarToast(e.message)
-      setStats(null)
     }
     setLoading(false)
     setRefrescando(false)
+  }
+
+  // Mismo cálculo que el detalle del cliente: monto total menos lo ya pagado.
+  // Usa los pagos ya cargados, así que no hace falta otra consulta.
+  function saldoDe(cliente) {
+    const pagado = (datos?.pagos || [])
+      .filter(p => p.cliente_id === cliente.id)
+      .reduce((sum, p) => sum + parseFloat(p.monto || 0), 0)
+    return parseFloat(cliente.monto_total || 0) - pagado
   }
 
   function cerrarModalPago() {
@@ -302,9 +386,6 @@ export default function DashboardScreen({ navigation }) {
   }
 
   const labelPeriodo = PERIODOS.find(p => p.id === periodo)?.label || ''
-  const pctCobrado = stats.totalCobrado > 0
-    ? Math.round((stats.totalRecaudadoGeneral / stats.totalCobrado) * 100)
-    : 0
 
   return (
     <ScrollView
@@ -321,7 +402,16 @@ export default function DashboardScreen({ navigation }) {
     >
 
       {/* Modal registro rápido de pago */}
-      <Modal visible={modalPago} transparent animationType="slide">
+      {/* Translúcido para que se dibuje igual en todas las versiones de Android:
+          siempre detrás de la barra, y el margen con insets.bottom la esquiva. */}
+      <Modal
+        visible={modalPago}
+        transparent
+        animationType="slide"
+        statusBarTranslucent
+        navigationBarTranslucent
+        onRequestClose={cerrarModalPago}
+      >
         <KeyboardAvoidingView
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -335,7 +425,7 @@ export default function DashboardScreen({ navigation }) {
           >
             <TouchableOpacity
               activeOpacity={1}
-              style={styles.modalContainer}
+              style={[styles.modalContainer, { paddingBottom: espaciado.lg + (tecladoVisible ? 0 : insets.bottom) }]}
               accessible={false}
             >
               <View style={styles.modalHandle} />
@@ -346,7 +436,7 @@ export default function DashboardScreen({ navigation }) {
                   name="search-outline"
                   size={18}
                   color={colors.doradoTexto}
-                  style={{ marginLeft: espaciado.sm + 4 }}
+                  style={{ marginLeft: espaciado.ms }}
                 />
                 <TextInput
                   style={styles.buscadorInput}
@@ -371,7 +461,11 @@ export default function DashboardScreen({ navigation }) {
                         cerrarModalPago()
                         navigation.navigate('ClientesTab', {
                           screen: 'NuevoPago',
-                          params: { clienteId: item.id }
+                          params: {
+                            clienteId: item.id,
+                            clienteNombre: item.nombre,
+                            saldoPendiente: saldoDe(item),
+                          }
                         })
                       }}
                       accessibilityRole="button"
@@ -416,18 +510,31 @@ export default function DashboardScreen({ navigation }) {
         etiqueta={`Recaudado · ${labelPeriodo}`}
         icono="trending-up-outline"
         subtitulo={
-          stats.cantidadPagos === 0
-            ? 'Sin pagos registrados en el período'
-            : `${stats.cantidadPagos} pago${stats.cantidadPagos !== 1 ? 's' : ''} en el período`
+          stats.cantidadPagos + stats.cantidadExtras === 0
+            ? 'Sin ingresos registrados en el período'
+            : [
+                `${stats.cantidadPagos} pago${stats.cantidadPagos !== 1 ? 's' : ''}`,
+                stats.cantidadExtras > 0
+                  ? `${stats.cantidadExtras} extra${stats.cantidadExtras !== 1 ? 's' : ''}`
+                  : null,
+              ].filter(Boolean).join(' y ') + ' en el período'
         }
+        // El total junta las dos fuentes; acá se ve de dónde vino cada parte.
         secundarias={[
-          { label: 'Pagos', valor: stats.cantidadPagos },
-          { label: 'Promedio por pago', valor: `Bs. ${formatMonto(stats.promedioPago)}` },
+          { label: 'Honorarios', valor: `Bs. ${formatMonto(stats.totalHonorarios)}` },
+          { label: 'Extras', valor: `Bs. ${formatMonto(stats.totalExtras)}` },
         ]}
         style={styles.hero}
       >
         <CifraAnimada valor={stats.totalRecaudado} style={styles.heroCifra} />
       </HeroCard>
+
+      {/* Accesos rápidos: justo bajo el hero, a un toque. */}
+      <View style={styles.accesoFila}>
+        {crearAccesos(colors).map((acceso) => (
+          <AccesoRapido key={acceso.id} acceso={acceso} onPress={() => irA(acceso.id)} />
+        ))}
+      </View>
 
       {/* Cartera acumulada: no depende del filtro, por eso va en su propio bloque */}
       <Card sinAcento radio={radios.lg} style={styles.bloque}>
@@ -438,17 +545,18 @@ export default function DashboardScreen({ navigation }) {
           </View>
           <Text style={styles.bloqueCifra}>Bs. {formatMonto(stats.totalCobrado)}</Text>
         </View>
+        {/* Cada tramo con su porcentaje y su monto; "Sin cobrar" solo aparece
+            si algún caso cerrado quedó con resto. */}
         <BarraSegmentada
-          conPorcentaje
+          formatoMonto={(v) => `Bs. ${formatMonto(v)}`}
           segmentos={[
             { label: 'Cobrado', valor: stats.totalRecaudadoGeneral, color: colors.dorado },
             { label: 'Por cobrar', valor: stats.porCobrar, color: colors.error },
+            ...(stats.sinCobrar > 0
+              ? [{ label: 'Sin cobrar (cerrados)', valor: stats.sinCobrar, color: colors.grisInactivo }]
+              : []),
           ]}
         />
-        <Text style={styles.bloquePie}>
-          Bs. {formatMonto(stats.totalRecaudadoGeneral)} de Bs. {formatMonto(stats.totalCobrado)}
-          {stats.totalCobrado > 0 ? ` · ${pctCobrado}% de la cartera cobrada` : ''}
-        </Text>
       </Card>
 
       {/* Casos por estado */}
@@ -476,11 +584,11 @@ export default function DashboardScreen({ navigation }) {
         <Card sinAcento radio={radios.lg} style={styles.bloque}>
           <View style={styles.bloqueHeader}>
             <View style={{ flex: 1 }}>
-              <Text style={styles.bloqueTitulo}>Pagos por mes</Text>
+              <Text style={styles.bloqueTitulo}>Ingresos por mes</Text>
               {/* El histórico es del año calendario y no sigue al filtro de
                   período de arriba, así que el rótulo lo dice explícito. */}
               <Text style={styles.bloqueNota}>
-                Histórico {new Date().getFullYear()} · Bs.{' '}
+                Honorarios y extras {new Date().getFullYear()} · Bs.{' '}
                 {formatMonto(graficoData.reduce((sum, v) => sum + v, 0))} en el año
               </Text>
             </View>
@@ -523,8 +631,13 @@ export default function DashboardScreen({ navigation }) {
             xAxisColor={colors.borde}
             yAxisTextStyle={styles.ejeTexto}
             xAxisLabelTextStyle={styles.ejeTextoX}
-            noOfSections={4}
-            maxValue={Math.max(...graficoData) * 1.15 || 100}
+            {...escalaRedonda(Math.max(...graficoData))}
+            formatYLabel={enMiles}
+            yAxisLabelWidth={44}
+            // Ancho justo de los datos: sin esto las líneas guía cruzaban el
+            // borde derecho de la card.
+            width={anchoGrafico.inicial + anchoGrafico.paso * (MESES.length - 1) + 8}
+            endSpacing={8}
             isAnimated
             animationDuration={900}
             initialSpacing={anchoGrafico.inicial}
@@ -542,13 +655,6 @@ export default function DashboardScreen({ navigation }) {
         </Card>
       )}
 
-      {/* Accesos rápidos */}
-      <SeccionTitulo style={styles.seccionTitulo}>Acceso rápido</SeccionTitulo>
-      <View style={styles.accesoGrilla}>
-        {crearAccesos(colors).map((acceso) => (
-          <AccesoRapido key={acceso.id} acceso={acceso} onPress={() => irA(acceso.id)} />
-        ))}
-      </View>
       <View style={{ height: espaciado.lg }} />
     </ScrollView>
   )
@@ -561,7 +667,7 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     backgroundColor: colors.superficie,
     borderRadius: radios.lg,
     padding: espaciado.lg - 4,
-    marginBottom: espaciado.sm + 4,
+    marginBottom: espaciado.ms,
     ...sombras.nivel2,
   },
   periodoContainer: {
@@ -570,9 +676,9 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     marginBottom: espaciado.md,
     flexWrap: 'wrap',
   },
-  hero: { marginBottom: espaciado.sm + 4 },
+  hero: { marginBottom: espaciado.ms },
   heroCifra: tipografia.heroCifra,
-  bloque: { marginBottom: espaciado.sm + 4 },
+  bloque: { marginBottom: espaciado.ms },
   bloqueHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -583,32 +689,26 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
   bloqueTitulo: tipografia.seccion,
   bloqueNota: { ...tipografia.micro, marginTop: 2 },
   bloqueCifra: { ...tipografia.monto, color: colors.doradoTexto, textAlign: 'right' },
-  bloquePie: { ...tipografia.micro, marginTop: espaciado.sm + 4 },
   seccionTitulo: { marginTop: espaciado.sm },
   lecturaMes: { alignItems: 'flex-end' },
   lecturaMesNombre: { ...tipografia.micro, marginBottom: 1 },
-  ejeTexto: { color: colors.textoSuave, fontSize: 10 },
-  ejeTextoX: { color: colors.textoSuave, fontSize: 9 },
-  accesoGrilla: {
+  // 11 es el mínimo de Apple para texto en iOS; antes eran 9 y 10.
+  ejeTexto: { color: colors.textoSuave, fontSize: 11 },
+  ejeTextoX: { color: colors.textoSuave, fontSize: 11 },
+  accesoFila: {
     flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: espaciado.sm + 4,
+    justifyContent: 'space-between',
+    marginBottom: espaciado.md,
   },
-  acceso: {
-    // Dos por fila descontando el gap.
-    width: '48%',
-    flexGrow: 1,
-    gap: espaciado.sm,
-  },
+  acceso: { flex: 1, alignItems: 'center', gap: espaciado.xs + 2, paddingVertical: espaciado.xs },
   accesoIcono: {
-    width: 38,
-    height: 38,
-    borderRadius: radios.md,
+    width: 52,
+    height: 52,
+    borderRadius: 26,
     justifyContent: 'center',
     alignItems: 'center',
   },
-  accesoTitulo: { ...tipografia.seccion, fontSize: 15 },
-  accesoSubtitulo: { ...tipografia.micro, lineHeight: 15 },
+  accesoTitulo: { ...tipografia.secundario, color: colors.texto, fontWeight: '600', textAlign: 'center' },
   modalOverlay: {
     flex: 1,
     backgroundColor: colors.overlay,
@@ -618,7 +718,7 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     backgroundColor: colors.superficie,
     borderRadius: radios.xl,
     padding: espaciado.lg,
-    paddingTop: espaciado.sm + 4,
+    paddingTop: espaciado.ms,
     maxHeight: '80%',
     ...sombras.nivel4,
   },
@@ -631,7 +731,7 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     marginBottom: espaciado.md,
   },
   modalTitulo: { ...tipografia.tituloModal, marginBottom: espaciado.xs },
-  modalSubtitulo: { ...tipografia.etiqueta, color: colors.textoSuave, marginBottom: espaciado.sm + 4 },
+  modalSubtitulo: { ...tipografia.etiqueta, color: colors.textoSuave, marginBottom: espaciado.ms },
   buscadorContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -639,16 +739,18 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     borderRadius: radios.md,
     borderWidth: 1,
     borderColor: colors.dorado,
-    marginBottom: espaciado.sm + 4,
+    marginBottom: espaciado.ms,
   },
   buscadorInput: {
     flex: 1,
-    padding: espaciado.sm + 4,
+    padding: espaciado.ms,
     ...tipografia.cuerpo,
   },
-  listaClientes: { maxHeight: 200, marginBottom: espaciado.sm + 4 },
+  // flexShrink: en pantallas chicas con teclado la lista cede alto antes que
+  // empujar el botón Cancelar fuera del cuadro.
+  listaClientes: { maxHeight: 200, flexShrink: 1, marginBottom: espaciado.ms },
   clienteItem: {
-    padding: espaciado.sm + 4,
+    padding: espaciado.ms,
     borderBottomWidth: 1,
     borderBottomColor: colors.borde,
     flexDirection: 'row',

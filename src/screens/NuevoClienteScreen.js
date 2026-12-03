@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ScrollView, KeyboardAvoidingView, Platform } from 'react-native'
-import { supabase } from '../lib/supabase'
+import { supabase, obtenerUsuario } from '../lib/supabase'
 import { ConfirmModal, FormularioCliente, SuccessModal } from '../components'
 import { useToast } from '../components/ToastProvider'
 import { crearEstilos, espaciado } from '../lib/theme'
@@ -19,18 +19,22 @@ export default function NuevoClienteScreen({ navigation }) {
 
   async function guardarCliente(valores) {
     setLoading(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await obtenerUsuario()
 
-    const { data: perfil, error: errorPerfil } = await supabase
-      .from('profiles')
-      .select('limite_clientes')
-      .eq('id', user.id)
-      .single()
-
-    const { data: clientesData, error: errorClientes } = await supabase
-      .from('clientes')
-      .select('id')
-      .eq('abogado_id', user.id)
+    const [
+      { data: perfil, error: errorPerfil },
+      { data: clientesData, error: errorClientes },
+    ] = await Promise.all([
+      supabase
+        .from('profiles')
+        .select('limite_clientes')
+        .eq('id', user.id)
+        .single(),
+      supabase
+        .from('clientes')
+        .select('id')
+        .eq('abogado_id', user.id),
+    ])
 
     if (errorPerfil || errorClientes || !perfil || !clientesData) {
       setLoading(false)

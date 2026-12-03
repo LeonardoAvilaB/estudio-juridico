@@ -14,7 +14,8 @@ export default function ConfirmModal({
   icono = 'alert-circle-outline'
 }) {
   const { colors, tipografia, sombras } = useTema()
-  const colorAccion = colorBoton || colors.error
+  // Rojo oscurecido: con texto blanco el rojo de estado no llegaba a 4.5:1.
+  const colorAccion = colorBoton || '#C0392B'
   const styles = usarEstilos(colors, tipografia, sombras)
   return (
     <ModalBase visible={visible} onCerrar={onCancelar}>
@@ -44,7 +45,7 @@ export default function ConfirmModal({
 }
 
 const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
-  iconoContainer: { alignItems: 'center', marginBottom: espaciado.sm + 4 },
+  iconoContainer: { alignItems: 'center', marginBottom: espaciado.ms },
   titulo: { ...tipografia.tituloModal, marginBottom: espaciado.sm, textAlign: 'center' },
   mensaje: {
     ...tipografia.detalle,
@@ -52,5 +53,5 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     marginBottom: espaciado.lg,
     textAlign: 'center',
   },
-  botones: { flexDirection: 'row', gap: espaciado.sm + 4 },
+  botones: { flexDirection: 'row', gap: espaciado.ms },
 }))

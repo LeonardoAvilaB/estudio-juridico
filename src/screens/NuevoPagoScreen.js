@@ -1,16 +1,17 @@
 import { useState } from 'react'
-import { ScrollView, KeyboardAvoidingView, Platform } from 'react-native'
+import { ScrollView, KeyboardAvoidingView, Platform, Text } from 'react-native'
 import { supabase } from '../lib/supabase'
-import { ConfirmModal, FormularioPago, SuccessModal } from '../components'
+import { Card, ConfirmModal, FormularioPago, SuccessModal } from '../components'
 import { useToast } from '../components/ToastProvider'
 import { crearEstilos, espaciado } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
 import useConfirmarSalida from '../lib/useConfirmarSalida'
+import { vibrarExito } from '../lib/haptica'
 
 export default function NuevoPagoScreen({ route, navigation }) {
   const { colors, tipografia, sombras } = useTema()
   const styles = usarEstilos(colors, tipografia, sombras)
-  const { clienteId, saldoPendiente } = route.params
+  const { clienteId, clienteNombre, saldoPendiente } = route.params
   const mostrarToast = useToast()
   const [loading, setLoading] = useState(false)
   const [successModal, setSuccessModal] = useState(false)
@@ -27,6 +28,7 @@ export default function NuevoPagoScreen({ route, navigation }) {
     setLoading(false)
     if (error) mostrarToast(error.message)
     else {
+      vibrarExito()
       setGuardado(true)
       setSuccessModal(true)
     }
@@ -62,6 +64,14 @@ export default function NuevoPagoScreen({ route, navigation }) {
           }}
         />
 
+        {/* Confirma a quién se le registra el pago antes de llenar el formulario. */}
+        {clienteNombre ? (
+          <Card style={styles.clienteCard} accessibilityLabel={`Pago de ${clienteNombre}`}>
+            <Text style={styles.clienteEtiqueta}>PAGO DE</Text>
+            <Text style={styles.clienteNombre} numberOfLines={2}>{clienteNombre}</Text>
+          </Card>
+        ) : null}
+
         <FormularioPago
           saldoPendiente={saldoPendiente}
           textoBoton="Registrar Pago"
@@ -74,8 +84,17 @@ export default function NuevoPagoScreen({ route, navigation }) {
   )
 }
 
-const usarEstilos = crearEstilos((colors) => ({
+const usarEstilos = crearEstilos((colors, tipografia) => ({
   container: { flex: 1, backgroundColor: colors.fondo },
+  clienteCard: { marginBottom: espaciado.lg },
+  clienteEtiqueta: {
+    ...tipografia.micro,
+    fontWeight: '600',
+    letterSpacing: 1.2,
+    color: colors.doradoTexto,
+    marginBottom: espaciado.xs,
+  },
+  clienteNombre: { ...tipografia.titulo },
   // El espacio extra abajo deja el botón de guardar alcanzable con el teclado abierto.
   contenido: { padding: espaciado.lg, paddingBottom: espaciado.xxl + espaciado.xl },
 }))

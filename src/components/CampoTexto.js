@@ -114,9 +114,9 @@ const CampoTexto = forwardRef(function CampoTexto({
 export default CampoTexto
 
 const usarEstilos = crearEstilos((colors) => ({
-  contenedor: { marginBottom: espaciado.sm + 4 },
+  contenedor: { marginBottom: espaciado.ms },
   campo: {},
   multilinea: { minHeight: 100 },
   mensaje: { marginTop: -2 },
-  aviso: { color: colors.advertencia },
+  aviso: { color: colors.advertenciaTexto },
 }))

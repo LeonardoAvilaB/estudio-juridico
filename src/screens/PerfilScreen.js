@@ -1,17 +1,24 @@
 import { useState, useEffect } from 'react'
 import { View, Text, ScrollView, TouchableOpacity } from 'react-native'
-import { supabase } from '../lib/supabase'
+import { supabase, obtenerUsuario } from '../lib/supabase'
 import { BarraProgreso, Boton, CampoTexto, Card, ConfirmModal, SeccionTitulo } from '../components'
 import { useToast } from '../components/ToastProvider'
 import { crearEstilos, radios, espaciado, TOUCH_MIN } from '../lib/theme'
 import { useTema, PREFERENCIAS } from '../lib/TemaContext'
 import { Ionicons } from '@expo/vector-icons'
+import { LinearGradient } from 'expo-linear-gradient'
 
-function colorPlan(colors, plan) {
-  if (plan === 'basico') return colors.info
-  if (plan === 'profesional') return colors.violeta
-  if (plan === 'ilimitado') return colors.exito
-  return colors.oscuro
+// Cada plan es un "material" de la marca, como las tarjetas de un banco:
+// grafito, dorado y negro con dorado. Antes eran negro, violeta y verde, y el
+// violeta y el verde no son de la paleta (el verde además significa "pagado").
+const MATERIALES = {
+  basico: { degrade: ['#3A3A3A', '#5A5A5A'], texto: '#F0F0F0', borde: '#6A6A6A' },
+  profesional: { degrade: ['#B8954A', '#E8C97A'], texto: '#1A1A1A', borde: '#E8C97A' },
+  ilimitado: { degrade: ['#0F0F0F', '#1A1A1A'], texto: '#C9A84C', borde: '#C9A84C' },
+}
+
+function materialPlan(plan) {
+  return MATERIALES[plan] || MATERIALES.basico
 }
 
 export default function PerfilScreen() {
@@ -40,15 +47,21 @@ export default function PerfilScreen() {
     let montado = true
 
     async function cargarPerfil() {
-      const { data: { user } } = await supabase.auth.getUser()
+      const user = await obtenerUsuario()
       if (!montado || !user) return
       setEmail(user.email)
 
-      const { data, error } = await supabase
-        .from('profiles')
-        .select('nombre, telefono, plan, limite_clientes')
-        .eq('id', user.id)
-        .single()
+      const [{ data, error }, { data: clientesData }] = await Promise.all([
+        supabase
+          .from('profiles')
+          .select('nombre, telefono, plan, limite_clientes')
+          .eq('id', user.id)
+          .single(),
+        supabase
+          .from('clientes')
+          .select('id')
+          .eq('abogado_id', user.id),
+      ])
       if (!montado) return
       if (error) mostrarToast('No se pudo cargar tu perfil')
       if (data) {
@@ -57,12 +70,6 @@ export default function PerfilScreen() {
         setPlan(data.plan || 'basico')
         setLimiteClientes(data.limite_clientes || 250)
       }
-
-      const { data: clientesData } = await supabase
-        .from('clientes')
-        .select('id')
-        .eq('abogado_id', user.id)
-      if (!montado) return
       setTotalClientes(clientesData?.length || 0)
     }
 
@@ -76,7 +83,7 @@ export default function PerfilScreen() {
       return
     }
     setLoadingPerfil(true)
-    const { data: { user } } = await supabase.auth.getUser()
+    const user = await obtenerUsuario()
     const { error } = await supabase
       .from('profiles')
       .update({ nombre, telefono })
@@ -168,13 +175,18 @@ export default function PerfilScreen() {
       <Card radio={radios.lg} style={styles.seccion}>
         <SeccionTitulo icono="star-outline">Mi plan</SeccionTitulo>
 
-        <View style={[styles.planBadge, { backgroundColor: colorPlan(colors, plan) }]}>
+        <LinearGradient
+          colors={materialPlan(plan).degrade}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={[styles.planBadge, { borderColor: materialPlan(plan).borde }]}
+        >
           <View>
-            <Text style={styles.planNombre}>Plan {planLabel}</Text>
-            <Text style={styles.planDetalle}>Hasta {limiteClientes} clientes</Text>
+            <Text style={[styles.planNombre, { color: materialPlan(plan).texto }]}>Plan {planLabel}</Text>
+            <Text style={[styles.planDetalle, { color: materialPlan(plan).texto }]}>Hasta {limiteClientes} clientes</Text>
           </View>
-          <Ionicons name="shield-checkmark-outline" size={32} color="rgba(255,255,255,0.5)" />
-        </View>
+          <Ionicons name="shield-checkmark-outline" size={32} color={materialPlan(plan).texto} style={{ opacity: 0.6 }} />
+        </LinearGradient>
 
         <View>
           <View style={styles.usoHeader}>
@@ -269,11 +281,11 @@ export default function PerfilScreen() {
 const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
   container: { flex: 1, backgroundColor: colors.fondo },
   seccion: { marginBottom: espaciado.md },
-  temaOpciones: { flexDirection: 'row', gap: espaciado.sm + 4 },
+  temaOpciones: { flexDirection: 'row', gap: espaciado.ms },
   temaOpcion: {
     flex: 1,
     minHeight: TOUCH_MIN + 16,
-    paddingVertical: espaciado.sm + 4,
+    paddingVertical: espaciado.ms,
     borderRadius: radios.md,
     borderWidth: 1,
     borderColor: colors.borde,
@@ -285,27 +297,29 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
   temaOpcionActiva: { backgroundColor: colors.oscuro, borderColor: colors.dorado },
   temaLabel: { ...tipografia.secundario, fontWeight: '600' },
   temaLabelActiva: { color: colors.dorado },
-  temaNota: { ...tipografia.micro, marginTop: espaciado.sm + 4 },
+  temaNota: { ...tipografia.micro, marginTop: espaciado.ms },
   emailContainer: {
     backgroundColor: colors.superficieAlt,
     padding: espaciado.sm + 6,
     borderRadius: radios.md,
     borderWidth: 1,
     borderColor: colors.borde,
-    marginBottom: espaciado.sm + 4,
+    marginBottom: espaciado.ms,
   },
   emailLabel: { ...tipografia.secundario, marginBottom: 2 },
   emailValor: tipografia.cuerpo,
   planBadge: {
     borderRadius: radios.md,
+    // El filo separa la etiqueta de la card, sobre todo en tema oscuro.
+    borderWidth: 1,
     padding: espaciado.md,
     marginBottom: espaciado.md,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
   },
-  planNombre: { ...tipografia.tituloModal, color: colors.sobreOscuro },
-  planDetalle: { ...tipografia.etiqueta, color: 'rgba(255,255,255,0.8)', marginTop: espaciado.xs },
+  planNombre: tipografia.tituloModal,
+  planDetalle: { ...tipografia.etiqueta, opacity: 0.85, marginTop: espaciado.xs },
   usoHeader: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: espaciado.sm },
   usoLabel: { ...tipografia.etiqueta, color: colors.textoSuave },
   usoNumero: tipografia.etiquetaFuerte,

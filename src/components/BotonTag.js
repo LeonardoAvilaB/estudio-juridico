@@ -1,37 +1,52 @@
-import { Text, TouchableOpacity } from 'react-native'
-import { crearEstilos, radios, espaciado, TOUCH_MIN } from '../lib/theme'
+import { TouchableOpacity } from 'react-native'
+import { Ionicons } from '@expo/vector-icons'
+import { crearEstilos } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
 
+const DIAMETRO = 36
+
 /**
- * Botón chico de acción sobre una card ("Editar", "Eliminar"): borde del color
- * de la acción y fondo teñido del mismo tono.
+ * Botón redondo de acción sobre una card (editar, eliminar), solo con ícono.
+ *
+ * Antes era un rótulo de texto con borde azul o rojo: el azul no existe en la
+ * paleta de la marca y el bloque de texto competía con el monto. Ahora:
+ * - normal: ícono dorado sobre un fondo dorado suave, como el resto de la app.
+ * - peligro: ícono rojo sobre borde neutro, para que el rojo no domine la card.
+ *
+ * `label` no se ve, pero lo leen los lectores de pantalla.
  */
-export default function BotonTag({ label, onPress, color, fondo, style }) {
+export default function BotonTag({ label, icono, peligro = false, onPress, style }) {
   const { colors, tipografia, sombras } = useTema()
   const styles = usarEstilos(colors, tipografia, sombras)
-  const colorAccion = color || colors.error
-  const colorFondo = fondo || (colorAccion === colors.info ? colors.infoFondo : colors.errorFondo)
+  const nombreIcono = icono || (peligro ? 'trash-outline' : 'create-outline')
 
   return (
     <TouchableOpacity
-      style={[styles.tag, { borderColor: colorAccion, backgroundColor: colorFondo }, style]}
+      style={[styles.boton, peligro ? styles.peligro : styles.normal, style]}
       onPress={onPress}
+      hitSlop={4}
       accessibilityRole="button"
       accessibilityLabel={label}
     >
-      <Text style={[styles.texto, { color: colorAccion }]}>{label}</Text>
+      <Ionicons
+        name={nombreIcono}
+        size={17}
+        color={peligro ? colors.error : colors.doradoTexto}
+      />
     </TouchableOpacity>
   )
 }
 
-const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
-  tag: {
-    minHeight: TOUCH_MIN - 12,
+const usarEstilos = crearEstilos((colors) => ({
+  // Radio exacto de la mitad: con valores enormes algunos Android no redondean.
+  boton: {
+    width: DIAMETRO,
+    height: DIAMETRO,
+    borderRadius: DIAMETRO / 2,
     borderWidth: 1,
-    paddingHorizontal: espaciado.sm + 4,
-    paddingVertical: espaciado.sm - 2,
-    borderRadius: radios.sm,
+    alignItems: 'center',
     justifyContent: 'center',
   },
-  texto: { fontSize: 12, fontWeight: '600' },
+  normal: { borderColor: colors.dorado, backgroundColor: colors.doradoFondo },
+  peligro: { borderColor: colors.borde, backgroundColor: 'transparent' },
 }))

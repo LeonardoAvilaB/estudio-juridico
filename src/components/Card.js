@@ -8,7 +8,12 @@ import { useTema } from '../lib/TemaContext'
 const TouchableAnimado = Animated.createAnimatedComponent(TouchableOpacity)
 
 /**
- * Card con el detalle dorado al costado, el patrón visual base de la app.
+ * Card base de la app: superficie con un canto fino (`bordeSutil`) y sombra.
+ *
+ * El filete de color al costado ya NO va por defecto: cuando todas las cards lo
+ * llevaban dejó de señalar algo. Se pasa `acento` solo cuando significa algo
+ * (por ejemplo, un saldo vencido en rojo). `sinAcento` se mantiene por
+ * compatibilidad, pero ya es el comportamiento normal.
  *
  * El acento se dibuja con `borderLeftWidth` y no con una View hija, porque en
  * Android el `overflow: 'hidden'` que hacía falta para recortar esa View también
@@ -26,7 +31,8 @@ export default function Card({
   acento,
   sinAcento = false,
   nivel = 2,
-  radio = radios.md,
+  // Un solo radio para cards de primer nivel; las piezas internas usan md.
+  radio = radios.lg,
   padding = espaciado.md,
   onPress,
   style,
@@ -34,14 +40,16 @@ export default function Card({
 }) {
   const { colors, sombras } = useTema()
   const [escala] = useState(() => new Animated.Value(1))
-  const colorAcento = acento || colors.dorado
+  const conAcento = !!acento && !sinAcento
 
   const estilo = [
     {
       backgroundColor: nivel >= 3 ? colors.superficieElevada : colors.superficie,
       borderRadius: radio,
       padding,
-      ...(sinAcento ? null : { borderLeftWidth: 4, borderLeftColor: colorAcento }),
+      borderWidth: 1,
+      borderColor: colors.bordeSutil,
+      ...(conAcento ? { borderLeftWidth: 4, borderLeftColor: acento } : null),
       ...sombras[`nivel${nivel}`],
     },
     style,

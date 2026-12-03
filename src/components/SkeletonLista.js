@@ -15,7 +15,7 @@ export default function SkeletonLista({ cantidad = 5, conMontos = true }) {
   return (
     <View style={styles.contenedor}>
       {Array.from({ length: cantidad }).map((_, i) => (
-        <Card key={i} acento={colors.borde} nivel={1} style={styles.card}>
+        <Card key={i} nivel={1} style={styles.card}>
           <View style={styles.header}>
             <Skeleton ancho="55%" alto={15} />
             <Skeleton ancho={64} alto={18} radio={12} />
@@ -48,7 +48,7 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     alignItems: 'center',
     marginBottom: espaciado.sm,
   },
-  subtitulo: { marginBottom: espaciado.sm + 4 },
+  subtitulo: { marginBottom: espaciado.ms },
   montos: { flexDirection: 'row', gap: espaciado.lg },
   montoItem: { flex: 1, gap: espaciado.sm - 2 },
   montoValor: { marginTop: 2 },

@@ -42,7 +42,7 @@ export default function EstadoVacio({
 }
 
 const usarEstilos = crearEstilos((colors, tipografia) => ({
-  contenedor: { alignItems: 'center', padding: espaciado.xl + 8, gap: espaciado.sm + 4 },
+  contenedor: { alignItems: 'center', padding: espaciado.xl + 8, gap: espaciado.ms },
   mensaje: { ...tipografia.cuerpo, textAlign: 'center' },
   detalle: { ...tipografia.secundario, textAlign: 'center' },
   boton: { marginTop: espaciado.sm, alignSelf: 'stretch' },

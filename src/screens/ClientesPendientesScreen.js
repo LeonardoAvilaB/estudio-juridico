@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { View, Text, FlatList, Animated, RefreshControl } from 'react-native'
 import { supabase, obtenerUsuario } from '../lib/supabase'
-import { formatMonto } from '../lib/utils'
+import { formatMonto, saldoCliente } from '../lib/utils'
 import { crearEstilos, espaciado } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
 import { useToast } from '../components/ToastProvider'
@@ -30,7 +30,7 @@ function ClientePendienteItem({ item, index }) {
 
   return (
     <Animated.View style={{ opacity: entrada, transform: [{ translateY }] }}>
-      <Card acento={colors.error} style={styles.card} padding={espaciado.sm + 6}>
+      <Card style={styles.card} padding={espaciado.sm + 6}>
         <View style={styles.cardHeader}>
           <Text style={styles.nombre} numberOfLines={1}>{item.nombre}</Text>
           <Text style={styles.deudaMonto}>Bs. {formatMonto(item.pendiente)}</Text>
@@ -81,7 +81,8 @@ export default function ClientesPendientesScreen() {
 
     const clientesConDeuda = clientes.map((c) => {
       const totalPagado = (c.pagos || []).reduce((sum, p) => sum + parseFloat(p.monto || 0), 0)
-      const pendiente = parseFloat(c.monto_total || 0) - totalPagado
+      // Los clientes "Cerrado" quedan fuera: su resto ya no se cobra.
+      const { pendiente } = saldoCliente(c, totalPagado)
       return { ...c, pendiente, totalPagado }
     }).filter((c) => c.pendiente > 0).sort((a, b) => b.pendiente - a.pendiente)
 
@@ -108,7 +109,7 @@ export default function ClientesPendientesScreen() {
         descripcion={`${pendientes.length} cliente${pendientes.length !== 1 ? 's' : ''} con saldo pendiente`}
         etiquetaTotal="Total pendiente"
         total={`Bs. ${formatMonto(totalPendiente)}`}
-        colorTotal={colors.error}
+        colorTotal={colors.errorSobreOscuro}
       />
 
       <FlatList
@@ -130,7 +131,7 @@ export default function ClientesPendientesScreen() {
             <EstadoVacio
               icono="checkmark-circle-outline"
               color={colors.exito}
-              colorMensaje={colors.exito}
+              colorMensaje={colors.exitoTexto}
               mensaje="Todos los clientes están al día"
             />
           )
@@ -151,10 +152,10 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     marginBottom: espaciado.xs,
   },
   nombre: { ...tipografia.nombreCard, flex: 1, marginRight: espaciado.sm },
-  deudaMonto: { ...tipografia.monto, color: colors.error },
+  deudaMonto: { ...tipografia.monto, color: colors.errorTexto },
   caso: { ...tipografia.secundario, marginBottom: espaciado.sm + 2 },
   barra: { marginBottom: espaciado.sm },
   montosFila: { flexDirection: 'row', justifyContent: 'space-between' },
-  pagado: { ...tipografia.secundario, color: colors.exito },
+  pagado: { ...tipografia.secundario, color: colors.exitoTexto },
   total: tipografia.secundario,
 }))

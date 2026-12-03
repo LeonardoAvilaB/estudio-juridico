@@ -20,6 +20,11 @@ const marca = {
   errorSobreOscuro: '#ff6f61',
   grisGrafico: '#444444',
   violeta: '#8e44ad',
+  // Texto secundario sobre las superficies oscuras de la marca (hero, header,
+  // barra de pestañas). Es fijo porque esas superficies no cambian con el tema:
+  // da 6.9:1 sobre #1A1A1A. Antes se usaba textoSuave o borde, que en uno de
+  // los dos temas quedaban casi invisibles.
+  sobreOscuroSuave: '#A3A3A3',
   grisInactivo: '#95a5a6',
   overlay: 'rgba(0,0,0,0.6)',
   sombra: '#000000',
@@ -31,6 +36,7 @@ const fondosTenues = {
   advertenciaFondo: 'rgba(243, 156, 18, 0.12)',
   infoFondo: 'rgba(41, 128, 185, 0.12)',
   doradoFondo: 'rgba(201, 168, 76, 0.12)',
+  grisFondo: 'rgba(149, 165, 166, 0.18)',
 }
 
 /**
@@ -58,6 +64,8 @@ export const paletas = {
 
     // Bordes, divisores y relleno de los skeletons
     borde: '#DDDDDD',
+    // Canto fino de las cards: define el borde sin pesar.
+    bordeSutil: 'rgba(0, 0, 0, 0.07)',
 
     // Dorado para TEXTO E ICONOS sobre superficie clara.
     //
@@ -73,11 +81,17 @@ export const paletas = {
     error: '#e74c3c',
     advertencia: '#f39c12',
     info: '#2980b9',
+    // Estado para TEXTO sobre superficie clara. Los tonos de arriba quedan para
+    // rellenos, barras e íconos: como texto chico no llegan a 4.5:1.
+    exitoTexto: '#1E7A45',       // 5.35:1 sobre blanco
+    errorTexto: '#C0392B',       // 5.44:1
+    advertenciaTexto: '#8A5A00', // 5.93:1
+    grisTexto: '#5F6B6D',        // 5.51:1
 
     // Navegación
     navFondo: marca.oscuro,
     navActivo: marca.dorado,
-    navInactivo: '#666666',
+    navInactivo: '#8C8C8C',      // 5.18:1 sobre #1A1A1A
 
     // Inputs
     inputFondo: '#FFFFFF',
@@ -101,6 +115,7 @@ export const paletas = {
     textoSuave: '#9E9E9E',
 
     borde: '#3A3A3A',
+    bordeSutil: 'rgba(255, 255, 255, 0.07)',
     // Sobre negro el dorado de marca ya contrasta de sobra (7.29:1).
     doradoTexto: marca.dorado,
 
@@ -110,6 +125,12 @@ export const paletas = {
     error: '#ff6f61',
     advertencia: '#f5b041',
     info: '#5dade2',
+    // Sobre #1E1E1E los tonos vivos ya contrastan.
+    exitoTexto: '#2ecc71',
+    errorTexto: '#ff6f61',
+    advertenciaTexto: '#f5b041',
+    grisTexto: '#B5BFC0',
+    grisFondo: 'rgba(149, 165, 166, 0.16)',
 
     navFondo: '#0D0D0D',
     navActivo: marca.dorado,
@@ -124,6 +145,8 @@ export const paletas = {
 export const espaciado = {
   xs: 4,
   sm: 8,
+  // Paso intermedio: antes se escribía `espaciado.ms` en decenas de lugares.
+  ms: 12,
   md: 16,
   lg: 24,
   xl: 32,
@@ -156,19 +179,26 @@ export const fuentes = {
 }
 
 /**
- * Playfair usa cifras de ancho proporcional, así que en una columna de montos el
- * 1 ocupa menos que el 8 y los separadores de miles no quedan alineados.
- * `tabular-nums` fuerza el ancho fijo. Si la fuente no trae esa característica
- * la propiedad simplemente no hace nada, así que no hay riesgo.
+ * Cifras.
+ *
+ * Playfair dibuja por defecto números de texto (el 0 mide lo que una x) y de
+ * ancho variable, y NO trae cifras tabulares: `tabular-nums` no le hace nada.
+ * Por eso:
+ * - Las cifras grandes y sueltas (hero, display) siguen en Playfair, pero con
+ *   `lining-nums`, que sí trae: números de caja alta.
+ * - Los montos de listas y columnas van en la sans del sistema con
+ *   `tabular-nums` (Roboto ya es tabular; SF Pro lo activa con la propiedad),
+ *   así las unidades y los miles quedan en la misma columna.
  */
+const CIFRAS_SERIF = { fontVariant: ['lining-nums'] }
 const CIFRAS = { fontVariant: ['tabular-nums'] }
 
 /** Escala tipográfica. Depende de la paleta porque incluye el color. */
 function crearTipografia(c) {
   return {
     // --- Serif: títulos y cifras ---
-    heroCifra: { fontSize: 32, fontFamily: fuentes.serifBold, color: c.dorado, ...CIFRAS },
-    display: { fontSize: 26, fontFamily: fuentes.serifBold, color: c.texto, ...CIFRAS },
+    heroCifra: { fontSize: 32, fontFamily: fuentes.serifBold, color: c.dorado, ...CIFRAS_SERIF },
+    display: { fontSize: 26, fontFamily: fuentes.serifBold, color: c.texto, ...CIFRAS_SERIF },
     titulo: { fontSize: 21, fontFamily: fuentes.serifBold, color: c.texto },
     subtitulo: { fontSize: 18, fontFamily: fuentes.serifBold, color: c.texto },
     // El color del título del header lo pone headerTintColor
@@ -176,8 +206,9 @@ function crearTipografia(c) {
     tituloModal: { fontSize: 19, fontFamily: fuentes.serifBold, color: c.texto },
     seccion: { fontSize: 16, fontFamily: fuentes.serifSemi, color: c.texto },
     nombreCard: { fontSize: 17, fontFamily: fuentes.serifSemi, color: c.texto },
-    monto: { fontSize: 17, fontFamily: fuentes.serifBold, color: c.texto, ...CIFRAS },
-    montoPequeno: { fontSize: 15, fontFamily: fuentes.serifSemi, color: c.texto, ...CIFRAS },
+    // Montos de listas: sans del sistema, cifras tabulares (ver CIFRAS).
+    monto: { fontSize: 17, fontWeight: '700', color: c.texto, ...CIFRAS },
+    montoPequeno: { fontSize: 15, fontWeight: '600', color: c.texto, ...CIFRAS },
     // Lockup de la marca en el login
     marca: { fontSize: 23, fontFamily: fuentes.serifBold, letterSpacing: 3, color: c.dorado },
 

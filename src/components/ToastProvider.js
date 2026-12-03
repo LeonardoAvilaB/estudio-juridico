@@ -8,8 +8,10 @@ import { useTema } from '../lib/TemaContext'
 
 function estilosTipo(colors) {
   return {
-    error: { fondo: colors.error, icono: 'alert-circle', color: colors.sobreOscuro },
-    exito: { fondo: colors.exito, icono: 'checkmark-circle', color: colors.sobreOscuro },
+    // Rojo y verde oscurecidos: con texto blanco encima los tonos vivos no
+    // llegaban a 4.5:1. Son fijos porque el toast se ve igual en los dos temas.
+    error: { fondo: '#C0392B', icono: 'alert-circle', color: colors.sobreOscuro },
+    exito: { fondo: '#1E7A45', icono: 'checkmark-circle', color: colors.sobreOscuro },
     info: { fondo: colors.oscuro, icono: 'information-circle', color: colors.dorado },
   }
 }

@@ -6,6 +6,7 @@ import { useToast } from '../components/ToastProvider'
 import { crearEstilos, espaciado } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
 import useConfirmarSalida from '../lib/useConfirmarSalida'
+import { vibrarExito } from '../lib/haptica'
 
 export default function NuevoPagoScreen({ route, navigation }) {
   const { colors, tipografia, sombras } = useTema()
@@ -27,6 +28,7 @@ export default function NuevoPagoScreen({ route, navigation }) {
     setLoading(false)
     if (error) mostrarToast(error.message)
     else {
+      vibrarExito()
       setGuardado(true)
       setSuccessModal(true)
     }

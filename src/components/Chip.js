@@ -2,6 +2,7 @@ import { View, Text, TouchableOpacity } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import { crearEstilos, radios, espaciado, TOUCH_MIN } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
+import { vibrarSeleccion } from '../lib/haptica'
 
 /**
  * Píldora de filtro. Reemplaza los pares filtroBtn/periodoBtn que estaban
@@ -31,7 +32,7 @@ export default function Chip({
         activo && styles.chipActivo,
         style,
       ]}
-      onPress={onPress}
+      onPress={onPress ? () => { vibrarSeleccion(); onPress() } : undefined}
       accessibilityRole="button"
       accessibilityState={{ selected: !!activo }}
     >

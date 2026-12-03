@@ -1,21 +1,23 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  View, Text, TouchableOpacity, ScrollView, Platform, RefreshControl,
+  View, Text, TouchableOpacity, ScrollView, Platform, RefreshControl, StyleSheet,
 } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
 import { supabase, obtenerUsuario } from '../lib/supabase'
 import * as Print from 'expo-print'
 import * as Sharing from 'expo-sharing'
 import {
-  Boton, BotonTag, Card, ConfirmModal, EstadoVacio, ModalBase, SeccionTitulo, Skeleton,
+  BarraProgreso, Boton, Card, ConfirmModal, EstadoVacio, ModalBase, SeccionTitulo, Skeleton,
 } from '../components'
 import { useToast } from '../components/ToastProvider'
-import { formatMonto } from '../lib/utils'
+import { formatMonto, saldoCliente } from '../lib/utils'
 import { crearEstilos, radios, espaciado, TOUCH_MIN } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
 import { formatearFechaCorta } from '../lib/fechas'
-import { llamar, numeroParaLlamar } from '../lib/contacto'
+import { abrirWhatsApp, llamar, numeroParaLlamar } from '../lib/contacto'
+import { MESES } from '../lib/calendario'
 import { Ionicons } from '@expo/vector-icons'
+import { Menu } from 'react-native-paper'
 
 const TIPOS_PAGO = [
   { valor: 'Efectivo', icono: 'cash-outline' },
@@ -33,6 +35,8 @@ export default function DetalleClienteScreen({ route, navigation }) {
   const [modal, setModal] = useState({ visible: false, tipo: null, id: null })
   const [modalPDF, setModalPDF] = useState(false)
   const [modalTipoPago, setModalTipoPago] = useState({ visible: false, pagoId: null, tipoActual: null })
+  // Id del pago cuyo menú ⋯ está abierto.
+  const [menuPago, setMenuPago] = useState(null)
 
   useFocusEffect(
     useCallback(() => {
@@ -93,7 +97,10 @@ export default function DetalleClienteScreen({ route, navigation }) {
 
   async function exportarPDF(incluirNotas = true) {
     const totalPagado = pagos.reduce((sum, p) => sum + parseFloat(p.monto), 0)
-    const pendiente = parseFloat(cliente.monto_total) - totalPagado
+    const { pendiente, sinCobrar } = saldoCliente(cliente, totalPagado)
+    const cajaSaldo = sinCobrar > 0
+      ? { fondo: '#7F8C8D', titulo: 'SIN COBRAR (CASO CERRADO)', valor: sinCobrar }
+      : { fondo: pendiente > 0 ? '#C0392B' : '#1E7A45', titulo: 'SALDO PENDIENTE', valor: pendiente }
 
     const user = await obtenerUsuario()
     const [{ data: perfil }, { data: notasCliente }] = await Promise.all([
@@ -173,9 +180,9 @@ export default function DetalleClienteScreen({ route, navigation }) {
                   <div style="font-size:11px;opacity:0.8;margin-bottom:4px">TOTAL PAGADO</div>
                   <div style="font-size:20px;font-weight:bold">Bs. ${totalPagado.toLocaleString('es-BO')}</div>
                 </td>
-                <td style="background:${pendiente > 0 ? '#e74c3c' : '#27ae60'};color:#fff;padding:16px;text-align:center;border-radius:0 8px 8px 0;border:none">
-                  <div style="font-size:11px;opacity:0.8;margin-bottom:4px">SALDO PENDIENTE</div>
-                  <div style="font-size:20px;font-weight:bold">Bs. ${pendiente.toLocaleString('es-BO')}</div>
+                <td style="background:${cajaSaldo.fondo};color:#fff;padding:16px;text-align:center;border-radius:0 8px 8px 0;border:none">
+                  <div style="font-size:11px;opacity:0.8;margin-bottom:4px">${cajaSaldo.titulo}</div>
+                  <div style="font-size:20px;font-weight:bold">Bs. ${cajaSaldo.valor.toLocaleString('es-BO')}</div>
                 </td>
               </tr>
             </table>
@@ -277,18 +284,22 @@ export default function DetalleClienteScreen({ route, navigation }) {
             style={styles.headerBtn}
             onPress={confirmarEliminarCliente}
             accessibilityRole="button"
-            accessibilityLabel={`Eliminar ${cliente.nombre}`}
+            accessibilityLabel={`Eliminar a ${cliente.nombre}`}
           >
-            <Text style={[styles.headerBtnTexto, { color: colors.error }]}>Eliminar</Text>
+            <Text style={[styles.headerBtnTexto, { color: colors.errorSobreOscuro }]}>Eliminar</Text>
           </TouchableOpacity>
         </View>
       ),
     })
-  }, [navigation, cliente])
+  }, [navigation, cliente, colors])
 
   const puedeLlamar = !!numeroParaLlamar(cliente.telefono)
+  const montoTotal = parseFloat(cliente.monto_total) || 0
   const totalPagado = pagos.reduce((sum, p) => sum + parseFloat(p.monto), 0)
-  const pendiente = parseFloat(cliente.monto_total) - totalPagado
+  // Resto real, para avisar si un pago nuevo lo supera.
+  const restoAcordado = parseFloat(cliente.monto_total) - totalPagado
+  // Lo que se muestra como deuda: un caso cerrado ya no debe nada.
+  const { pendiente, sinCobrar } = saldoCliente(cliente, totalPagado)
 
   // La confirmación dice qué se borra, para no eliminar el pago equivocado.
   const pagoAEliminar = modal.tipo === 'pago' ? pagos.find((p) => p.id === modal.id) : null
@@ -297,10 +308,37 @@ export default function DetalleClienteScreen({ route, navigation }) {
       ? `¿Eliminar el pago de Bs. ${formatMonto(pagoAEliminar.monto)} del ${formatearFechaCorta(pagoAEliminar.fecha_pago)}? Esta acción no se puede deshacer.`
       : '¿Eliminar este pago? Esta acción no se puede deshacer.'
     : `¿Eliminar a ${cliente.nombre}? También se eliminarán sus ${pagos.length} pago${pagos.length !== 1 ? 's' : ''} y sus notas. Esta acción no se puede deshacer.`
+  const porcentajePagado = montoTotal > 0 ? Math.min((totalPagado / montoTotal) * 100, 100) : 0
+
+  // Pagos agrupados por mes ("Noviembre 2026"), con el total de cada mes.
+  const pagosPorMes = useMemo(() => {
+    const grupos = []
+    for (const pago of pagos) {
+      const [anio, mes] = String(pago.fecha_pago).split('-')
+      const clave = `${anio}-${mes}`
+      let grupo = grupos[grupos.length - 1]
+      if (!grupo || grupo.clave !== clave) {
+        grupo = { clave, titulo: `${MESES[Number(mes) - 1]} ${anio}`, total: 0, pagos: [] }
+        grupos.push(grupo)
+      }
+      grupo.pagos.push(pago)
+      grupo.total += parseFloat(pago.monto) || 0
+    }
+    return grupos
+  }, [pagos])
+
+  const accesos = [
+    puedeLlamar && { id: 'llamar', icono: 'call-outline', label: 'Llamar', onPress: () => llamar(cliente.telefono, mostrarToast) },
+    puedeLlamar && { id: 'whatsapp', icono: 'logo-whatsapp', label: 'WhatsApp', onPress: () => abrirWhatsApp(cliente.telefono, mostrarToast) },
+    { id: 'notas', icono: 'document-text-outline', label: 'Notas', onPress: () => navigation.navigate('NotasCliente', { cliente }) },
+    { id: 'pdf', icono: 'download-outline', label: 'PDF', onPress: () => setModalPDF(true) },
+  ].filter(Boolean)
 
   return (
+    <View style={styles.container}>
     <ScrollView
       style={styles.container}
+      contentContainerStyle={{ paddingBottom: espaciado.lg }}
       refreshControl={
         <RefreshControl
           refreshing={refrescando}
@@ -357,144 +395,179 @@ export default function DetalleClienteScreen({ route, navigation }) {
       </ModalBase>
 
       {/* Info del cliente */}
-      <Card nivel={3} radio={radios.lg} style={styles.infoCard}>
-        <View style={styles.infoHeader}>
-          <Text style={styles.nombre}>{cliente.nombre}</Text>
-          {cliente.telefono ? (
-            <View style={styles.filaTelefono}>
-              <View style={styles.infoFila}>
-                <Ionicons name="call-outline" size={14} color={colors.doradoTexto} />
-                <Text style={styles.detalle}>{cliente.telefono}</Text>
-              </View>
-              {puedeLlamar ? (
-                <TouchableOpacity
-                  style={styles.btnLlamar}
-                  onPress={() => llamar(cliente.telefono, mostrarToast)}
-                  // El botón es chico a propósito: el hitSlop le devuelve el área
-                  // táctil sin agrandarlo visualmente.
-                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Llamar a ${cliente.nombre}`}
-                >
-                  <Ionicons name="call" size={12} color={colors.sobreDorado} />
-                  <Text style={styles.btnLlamarTexto}>Llamar</Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
-          ) : null}
-          {cliente.descripcion_caso ? (
-            <View style={styles.infoFila}>
-              <Ionicons name="document-text-outline" size={14} color={colors.doradoTexto} />
-              <Text style={styles.detalle}>{cliente.descripcion_caso}</Text>
-            </View>
-          ) : null}
-        </View>
+      <Card nivel={3} style={styles.infoCard}>
+        <Text style={styles.nombre}>{cliente.nombre}</Text>
+        {cliente.telefono ? (
+          <View style={styles.infoFila}>
+            <Ionicons name="call-outline" size={14} color={colors.doradoTexto} />
+            <Text style={styles.detalle}>{cliente.telefono}</Text>
+          </View>
+        ) : null}
+        {cliente.descripcion_caso ? (
+          <View style={styles.infoFila}>
+            <Ionicons name="document-text-outline" size={14} color={colors.doradoTexto} />
+            <Text style={styles.detalle}>{cliente.descripcion_caso}</Text>
+          </View>
+        ) : null}
         <View style={styles.separador} />
+        {/* Mismas palabras que el PDF: Acordado, Pagado, Saldo. Antes decía
+            "Total cobrado" para lo acordado, y el Resumen usa "Cobrado" para lo
+            pagado. */}
         <View style={styles.filaMontos}>
           <View style={styles.montoBox}>
-            <Text style={styles.montoLabel}>Total cobrado</Text>
-            <Text style={styles.montoValor}>Bs. {formatMonto(cliente.monto_total)}</Text>
+            <Text style={styles.montoLabel}>Acordado</Text>
+            <Text style={styles.montoValor}>Bs. {formatMonto(montoTotal)}</Text>
           </View>
           <View style={styles.montoDivider} />
           <View style={styles.montoBox}>
-            <Text style={styles.montoLabel}>Total pagado</Text>
+            <Text style={styles.montoLabel}>Pagado</Text>
             <Text style={[styles.montoValor, { color: colors.doradoTexto }]}>Bs. {formatMonto(totalPagado)}</Text>
           </View>
           <View style={styles.montoDivider} />
           <View style={styles.montoBox}>
-            <Text style={styles.montoLabel}>Pendiente</Text>
-            <Text style={[styles.montoValor, { color: pendiente > 0 ? colors.error : colors.exito }]}>
-              {pendiente > 0 ? `Bs. ${formatMonto(pendiente)}` : '✓ Pagado'}
+            <Text style={styles.montoLabel}>{sinCobrar > 0 ? 'Sin cobrar' : 'Saldo'}</Text>
+            <Text
+              style={[
+                styles.montoValor,
+                { color: sinCobrar > 0 ? colors.grisTexto : pendiente > 0 ? colors.errorTexto : colors.exitoTexto },
+              ]}
+            >
+              {sinCobrar > 0
+                ? `Bs. ${formatMonto(sinCobrar)}`
+                : pendiente > 0 ? `Bs. ${formatMonto(pendiente)}` : 'Pagado'}
             </Text>
           </View>
         </View>
+        <BarraProgreso porcentaje={porcentajePagado} alto={6} fondo={colors.superficieAlt} style={styles.barra} />
+        <Text style={styles.barraTexto}>{Math.round(porcentajePagado)} % pagado</Text>
       </Card>
 
-      {/* Historial de pagos */}
+      {/* Accesos: como la ficha de contacto del teléfono */}
+      <View style={styles.accesos}>
+        {accesos.map((a) => (
+          <TouchableOpacity
+            key={a.id}
+            style={styles.acceso}
+            onPress={a.onPress}
+            accessibilityRole="button"
+            accessibilityLabel={a.id === 'pdf' ? 'Exportar PDF' : `${a.label} ${cliente.nombre}`}
+          >
+            <View style={styles.accesoCirculo}>
+              <Ionicons name={a.icono} size={20} color={colors.doradoTexto} />
+            </View>
+            <Text style={styles.accesoTexto}>{a.label}</Text>
+          </TouchableOpacity>
+        ))}
+      </View>
+
+      {/* Historial de pagos: una sola superficie, agrupada por mes. Tocar la
+          fila edita; cambiar el tipo y eliminar quedan en el menú ⋯, lejos de
+          la acción frecuente. */}
       <View style={styles.seccion}>
-        <SeccionTitulo>Historial de pagos</SeccionTitulo>
+        <SeccionTitulo>Pagos</SeccionTitulo>
         {loading ? (
-          [0, 1, 2].map((i) => (
-            <Card key={i} nivel={1} acento={colors.borde} style={styles.pagoCard} padding={espaciado.sm + 6}>
-              <View style={{ flex: 1, gap: espaciado.sm - 2 }}>
-                <Skeleton ancho="45%" alto={16} />
-                <Skeleton ancho="35%" alto={11} />
-                <Skeleton ancho="28%" alto={11} />
+          <Card nivel={1} padding={espaciado.md}>
+            {[0, 1, 2].map((i) => (
+              <View key={i} style={{ gap: espaciado.sm - 2, marginBottom: i < 2 ? espaciado.md : 0 }}>
+                <Skeleton ancho="45%" alto={14} />
+                <Skeleton ancho="30%" alto={11} />
               </View>
-            </Card>
-          ))
+            ))}
+          </Card>
         ) : pagos.length === 0 ? (
           <EstadoVacio icono="receipt-outline" mensaje="No hay pagos registrados" />
         ) : (
-          pagos.map((pago) => (
-            <Card key={pago.id} nivel={1} style={styles.pagoCard} padding={espaciado.sm + 6}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.pagoMonto}>Bs. {formatMonto(pago.monto)}</Text>
-                <Text style={styles.pagoFecha}>{formatearFechaCorta(pago.fecha_pago)}</Text>
-                <TouchableOpacity
-                  onPress={() => setModalTipoPago({
-                    visible: true,
-                    pagoId: pago.id,
-                    tipoActual: pago.tipo_pago || 'Efectivo'
-                  })}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Cambiar tipo de pago, actualmente ${pago.tipo_pago || 'Efectivo'}`}
-                >
-                  <View style={styles.tipoTag}>
-                    <Ionicons
-                      name={pago.tipo_pago === 'QR' ? 'qr-code-outline' : 'cash-outline'}
-                      size={12}
-                      color={colors.doradoTexto}
-                    />
-                    <Text style={styles.tipoTagText}>{pago.tipo_pago || 'Efectivo'}</Text>
+          <Card nivel={1} padding={0} style={styles.grupo}>
+            {pagosPorMes.map((grupo) => (
+              <View key={grupo.clave}>
+                <View style={styles.grupoTitulo}>
+                  <Text style={styles.grupoTituloTexto}>{grupo.titulo}</Text>
+                  <Text style={styles.grupoTituloTexto}>Bs. {formatMonto(grupo.total)}</Text>
+                </View>
+                {grupo.pagos.map((pago, i) => (
+                  <View key={pago.id}>
+                  {i > 0 ? <View style={styles.divisor} /> : null}
+                  {/* La fila no se toca: editar y eliminar están solo en el menú ⋯,
+                      para no abrir un pago por accidente al hacer scroll. */}
+                  <View style={styles.fila}>
+                    <View style={styles.filaIcono}>
+                      <Ionicons
+                        name={pago.tipo_pago === 'QR' ? 'qr-code-outline' : 'cash-outline'}
+                        size={18}
+                        color={colors.doradoTexto}
+                      />
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.filaTitulo} numberOfLines={1}>{pago.notas || 'Pago'}</Text>
+                      <Text style={styles.filaSub}>
+                        {formatearFechaCorta(pago.fecha_pago)} · {pago.tipo_pago || 'Efectivo'}
+                      </Text>
+                    </View>
+                    <Text style={styles.filaMonto}>Bs. {formatMonto(pago.monto)}</Text>
+                    <Menu
+                      visible={menuPago === pago.id}
+                      onDismiss={() => setMenuPago(null)}
+                      contentStyle={styles.menu}
+                      anchor={
+                        <TouchableOpacity
+                          style={styles.masBtn}
+                          onPress={() => setMenuPago(pago.id)}
+                          hitSlop={6}
+                          accessibilityRole="button"
+                          accessibilityLabel={`Más acciones para el pago de Bs. ${formatMonto(pago.monto)}`}
+                        >
+                          <Ionicons name="ellipsis-vertical" size={18} color={colors.textoSuave} />
+                        </TouchableOpacity>
+                      }
+                    >
+                      <Menu.Item
+                        title="Editar"
+                        leadingIcon="pencil-outline"
+                        titleStyle={styles.menuItem}
+                        onPress={() => { setMenuPago(null); navigation.navigate('EditarPago', { pago }) }}
+                      />
+                      <Menu.Item
+                        title="Cambiar tipo de pago"
+                        leadingIcon="swap-horizontal"
+                        titleStyle={styles.menuItem}
+                        onPress={() => {
+                          setMenuPago(null)
+                          setModalTipoPago({ visible: true, pagoId: pago.id, tipoActual: pago.tipo_pago || 'Efectivo' })
+                        }}
+                      />
+                      <Menu.Item
+                        title="Eliminar"
+                        leadingIcon="trash-can-outline"
+                        titleStyle={[styles.menuItem, { color: colors.errorTexto }]}
+                        onPress={() => { setMenuPago(null); confirmarEliminarPago(pago.id) }}
+                      />
+                    </Menu>
                   </View>
-                </TouchableOpacity>
-                {pago.notas ? <Text style={styles.pagoNota}>{pago.notas}</Text> : null}
+                  </View>
+                ))}
               </View>
-              <View style={styles.botonesCard}>
-                <BotonTag
-                  label={`Editar pago de Bs. ${formatMonto(pago.monto)}`}
-                  onPress={() => navigation.navigate('EditarPago', { pago })}
-                />
-                <BotonTag
-                  label={`Eliminar pago de Bs. ${formatMonto(pago.monto)}`}
-                  peligro
-                  onPress={() => confirmarEliminarPago(pago.id)}
-                />
-              </View>
-            </Card>
-          ))
+            ))}
+          </Card>
         )}
       </View>
 
-      {/* Botones */}
+    </ScrollView>
+
+    {/* Acción principal fija abajo y en dorado: siempre a la vista, aunque
+        el cliente tenga muchos pagos. */}
+    <View style={styles.barraAccion}>
       <Boton
-        label="Registrar Pago"
+        label="Registrar pago"
         icono="add-circle-outline"
+        variante="secundario"
         onPress={() => navigation.navigate('NuevoPago', {
           clienteId: cliente.id,
           clienteNombre: cliente.nombre,
-          saldoPendiente: pendiente,
+          saldoPendiente: restoAcordado,
         })}
-        style={styles.button}
       />
-
-      <Boton
-        label="Notas del Caso"
-        icono="document-text-outline"
-        colorTexto={colors.sobreOscuro}
-        onPress={() => navigation.navigate('NotasCliente', { cliente })}
-        style={[styles.button, { borderColor: colors.textoSuave }]}
-      />
-
-      <Boton
-        label="Exportar PDF"
-        icono="document-outline"
-        variante="secundario"
-        onPress={() => setModalPDF(true)}
-        style={[styles.button, { marginBottom: espaciado.xl + 8 }]}
-      />
-    </ScrollView>
+    </View>
+    </View>
   )
 }
 
@@ -507,54 +580,80 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     justifyContent: 'center',
   },
   headerBtnTexto: { ...tipografia.etiquetaFuerte, fontSize: 14, color: colors.dorado },
-  infoCard: { margin: espaciado.md },
-  infoHeader: { marginBottom: espaciado.sm + 4 },
+  infoCard: { margin: espaciado.md, marginBottom: espaciado.sm },
   nombre: { ...tipografia.titulo, marginBottom: espaciado.sm },
   infoFila: { flexDirection: 'row', alignItems: 'center', gap: espaciado.sm - 2, marginBottom: espaciado.xs },
-  filaTelefono: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    gap: espaciado.sm,
-  },
-  btnLlamar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: espaciado.xs,
-    paddingHorizontal: espaciado.sm,
-    paddingVertical: espaciado.xs,
-    borderRadius: radios.pill,
-    backgroundColor: colors.dorado,
-  },
-  btnLlamarTexto: { ...tipografia.micro, color: colors.sobreDorado, fontWeight: '700' },
   detalle: tipografia.detalle,
-  separador: { height: 1, backgroundColor: colors.borde, marginVertical: espaciado.sm + 4 },
+  separador: { height: 1, backgroundColor: colors.borde, marginVertical: espaciado.ms },
   filaMontos: { flexDirection: 'row', justifyContent: 'space-between' },
   montoBox: { alignItems: 'center', flex: 1 },
   montoDivider: { width: 1, backgroundColor: colors.borde },
-  montoLabel: { ...tipografia.micro, marginBottom: espaciado.xs, textAlign: 'center' },
+  montoLabel: { ...tipografia.secundario, marginBottom: espaciado.xs, textAlign: 'center' },
   montoValor: { ...tipografia.montoPequeno, textAlign: 'center' },
-  seccion: { marginHorizontal: espaciado.md, marginBottom: espaciado.md },
-  pagoCard: {
-    marginBottom: espaciado.sm,
+  barra: { marginTop: espaciado.ms },
+  barraTexto: { ...tipografia.secundario, marginTop: espaciado.xs, textAlign: 'right' },
+  accesos: {
     flexDirection: 'row',
-    alignItems: 'center',
-  },
-  pagoMonto: tipografia.monto,
-  pagoFecha: { ...tipografia.secundario, marginTop: 2 },
-  tipoTag: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: espaciado.xs,
-    marginTop: espaciado.xs,
-  },
-  tipoTagText: { ...tipografia.secundario, color: colors.doradoTexto, fontWeight: '600' },
-  pagoNota: { ...tipografia.secundario, marginTop: 2 },
-  botonesCard: { flexDirection: 'row', gap: espaciado.sm, paddingLeft: espaciado.sm },
-  button: {
+    justifyContent: 'space-around',
     marginHorizontal: espaciado.md,
     marginBottom: espaciado.sm,
   },
+  acceso: { alignItems: 'center', minWidth: 64, paddingVertical: espaciado.xs },
+  accesoCirculo: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: colors.superficie,
+    borderWidth: 1,
+    borderColor: colors.bordeSutil,
+    marginBottom: espaciado.xs + 2,
+    ...sombras.nivel1,
+  },
+  accesoTexto: { ...tipografia.secundario, color: colors.texto },
+  seccion: { marginHorizontal: espaciado.md, marginBottom: espaciado.md },
+  grupo: { overflow: 'visible' },
+  grupoTitulo: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: espaciado.md,
+    paddingTop: espaciado.ms,
+    paddingBottom: espaciado.xs,
+  },
+  grupoTituloTexto: { ...tipografia.secundario, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  fila: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: espaciado.ms,
+    paddingLeft: espaciado.md,
+    paddingRight: espaciado.xs,
+    minHeight: 60,
+  },
+  // Divisor con sangría: arranca después del ícono, como en las listas del sistema.
+  divisor: { height: StyleSheet.hairlineWidth, backgroundColor: colors.borde, marginLeft: 64 },
+  filaIcono: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.superficieAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  filaTitulo: { ...tipografia.etiquetaFuerte, fontSize: 14 },
+  filaSub: { ...tipografia.secundario, marginTop: 1 },
+  filaMonto: tipografia.montoPequeno,
+  masBtn: { width: 36, height: TOUCH_MIN, alignItems: 'center', justifyContent: 'center' },
+  menu: { backgroundColor: colors.superficie, borderRadius: radios.md },
+  menuItem: { ...tipografia.etiqueta, fontSize: 14 },
+  barraAccion: {
+    paddingHorizontal: espaciado.md,
+    paddingTop: espaciado.sm,
+    paddingBottom: espaciado.sm,
+    backgroundColor: colors.fondo,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.borde,
+  },
   modalTitulo: { ...tipografia.tituloModal, marginBottom: espaciado.md },
-  tipoFila: { flexDirection: 'row', gap: espaciado.sm + 4, marginBottom: espaciado.md },
-}))
+  tipoFila: { flexDirection: 'row', gap: espaciado.ms, marginBottom: espaciado.md },
+}))

@@ -1,21 +1,20 @@
 import { useState, useEffect, useMemo } from 'react'
 import {
-  View, Text, FlatList, TouchableOpacity, Animated, RefreshControl,
+  View, Text, SectionList, TouchableOpacity, RefreshControl, StyleSheet,
 } from 'react-native'
 import { supabase, obtenerUsuario } from '../lib/supabase'
 import { formatMonto } from '../lib/utils'
 import { crearEstilos, radios, espaciado, TOUCH_MIN } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
 import { useToast } from '../components/ToastProvider'
-import { aFechaDB, formatearFechaCorta } from '../lib/fechas'
+import { aFechaDB, parsearFechaDB } from '../lib/fechas'
 import { formatearRango } from '../lib/calendario'
 import {
-  BarraTotal, Calendario, CampoTexto, Card, EstadoError, EstadoVacio, SeccionTitulo,
+  BarraTotal, Calendario, CampoTexto, EstadoError, EstadoVacio,
   SkeletonLista,
 } from '../components'
 import { Ionicons } from '@expo/vector-icons'
 
-const MAX_ESCALONADO = 6
 
 // Minúsculas y sin tildes, para que "perez" encuentre a "Pérez".
 function normalizar(texto) {
@@ -26,45 +25,46 @@ function normalizar(texto) {
     .trim()
 }
 
-function PagoItem({ item, index }) {
+const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+
+// '2026-11-29' -> 'Domingo 29 nov'
+function tituloDia(fechaDB) {
+  const f = parsearFechaDB(fechaDB)
+  return `${DIAS[f.getDay()]} ${f.getDate()} ${MESES_CORTOS[f.getMonth()]}`
+}
+
+/**
+ * Fila de pago dentro del grupo del día. Las filas de un mismo día forman una
+ * sola superficie (esquinas redondeadas solo arriba y abajo), como el
+ * historial de un banco, en lugar de una card por pago.
+ */
+function PagoFila({ item, primera, ultima }) {
   const { colors, tipografia, sombras } = useTema()
   const styles = usarEstilos(colors, tipografia, sombras)
-  const [entrada] = useState(() => new Animated.Value(0))
-
-  useEffect(() => {
-    Animated.timing(entrada, {
-      toValue: 1,
-      duration: 400,
-      delay: Math.min(index, MAX_ESCALONADO) * 60,
-      useNativeDriver: true,
-    }).start()
-  }, [])
-
-  const translateY = entrada.interpolate({ inputRange: [0, 1], outputRange: [20, 0] })
-
   return (
-    <Animated.View style={{ opacity: entrada, transform: [{ translateY }] }}>
-      <Card nivel={1} style={styles.pagoCard} padding={espaciado.sm + 6}>
+    <View style={[styles.fila, primera && styles.filaPrimera, ultima && styles.filaUltima]}>
+      {!primera ? <View style={styles.divisor} /> : null}
+      <View style={styles.filaContenido}>
+        <View style={styles.filaIcono}>
+          <Ionicons
+            name={item.tipo_pago === 'QR' ? 'qr-code-outline' : 'cash-outline'}
+            size={17}
+            color={colors.doradoTexto}
+          />
+        </View>
         <View style={{ flex: 1 }}>
           <Text style={styles.pagoCliente} numberOfLines={1}>
             {item.clientes?.nombre || 'Cliente'}
           </Text>
-          <View style={styles.pagoMeta}>
-            <Ionicons
-              name={item.tipo_pago === 'QR' ? 'qr-code-outline' : 'cash-outline'}
-              size={11}
-              color={colors.textoSuave}
-            />
-            <Text style={styles.pagoMetaTexto} numberOfLines={1}>
-              {formatearFechaCorta(item.fecha_pago)}
-              {item.tipo_pago ? ` · ${item.tipo_pago}` : ''}
-              {item.notas ? ` · ${item.notas}` : ''}
-            </Text>
-          </View>
+          <Text style={styles.pagoMetaTexto} numberOfLines={1}>
+            {item.tipo_pago || 'Efectivo'}
+            {item.notas ? ` · ${item.notas}` : ''}
+          </Text>
         </View>
         <Text style={styles.pagoMonto}>Bs. {formatMonto(item.monto)}</Text>
-      </Card>
-    </Animated.View>
+      </View>
+    </View>
   )
 }
 
@@ -148,6 +148,22 @@ export default function PagosRecientesScreen() {
 
   const totalFiltrado = filtrados.reduce((sum, p) => sum + parseFloat(p.monto || 0), 0)
 
+  // Agrupado por día, con el total de cada día en el encabezado. La lista ya
+  // viene ordenada por fecha, así que basta con cortar cuando cambia el día.
+  const secciones = useMemo(() => {
+    const grupos = []
+    for (const p of filtrados) {
+      let grupo = grupos[grupos.length - 1]
+      if (!grupo || grupo.fecha !== p.fecha_pago) {
+        grupo = { fecha: p.fecha_pago, titulo: tituloDia(p.fecha_pago), total: 0, data: [] }
+        grupos.push(grupo)
+      }
+      grupo.data.push(p)
+      grupo.total += parseFloat(p.monto || 0)
+    }
+    return grupos
+  }, [filtrados])
+
   if (falloCarga && pagos.length === 0) {
     return (
       <EstadoError
@@ -169,47 +185,45 @@ export default function PagosRecientesScreen() {
         onCerrar={() => setMostrarCalendario(false)}
       />
 
-      {/* Filtro */}
+      {/* Filtro: buscador y calendario en una sola fila. El período elegido
+          queda a la vista como una etiqueta que se quita con la ✕. */}
       <View style={styles.filtroContainer}>
-        <SeccionTitulo icono="search-outline">Buscar pagos</SeccionTitulo>
-        <CampoTexto
-          placeholder="Nombre del cliente"
-          value={busqueda}
-          onChangeText={setBusqueda}
-          iconoIzquierda="magnify"
-          colorIconoIzquierda={colors.doradoTexto}
-          iconoDerecha={hayBusqueda ? 'close' : undefined}
-          onPressIconoDerecha={() => setBusqueda('')}
-          autoCorrect={false}
-          returnKeyType="search"
-          accessibilityLabel="Buscar pagos por nombre del cliente"
-          dense
-        />
-        {/* Un solo campo: el calendario ya elige desde y hasta juntos. */}
         <View style={styles.filtroFila}>
+          <View style={{ flex: 1 }}>
+            <CampoTexto
+              placeholder="Buscar por cliente"
+              value={busqueda}
+              onChangeText={setBusqueda}
+              iconoIzquierda="magnify"
+              colorIconoIzquierda={colors.doradoTexto}
+              iconoDerecha={hayBusqueda ? 'close' : undefined}
+              onPressIconoDerecha={() => setBusqueda('')}
+              autoCorrect={false}
+              returnKeyType="search"
+              accessibilityLabel="Buscar pagos por nombre del cliente"
+              dense
+            />
+          </View>
           <TouchableOpacity
-            style={[styles.fechaBtn, { flex: 1 }]}
+            style={[styles.calendarioBtn, filtroActivo && styles.calendarioBtnActivo]}
             onPress={() => setMostrarCalendario(true)}
             accessibilityRole="button"
-            accessibilityLabel={`Período: ${textoPeriodo}`}
+            accessibilityLabel={`Filtrar por fecha. Período: ${textoPeriodo}`}
           >
-            <Ionicons name="calendar-outline" size={16} color={colors.doradoTexto} />
-            <Text style={[styles.fechaBtnText, !filtroActivo && { color: colors.textoSuave }]}>
-              {textoPeriodo}
-            </Text>
-            <Ionicons name="chevron-down" size={14} color={colors.textoSuave} />
+            <Ionicons name="calendar-outline" size={20} color={colors.doradoTexto} />
           </TouchableOpacity>
-          {filtroActivo && (
-            <TouchableOpacity
-              style={styles.quitarBtn}
-              onPress={limpiarFiltro}
-              accessibilityRole="button"
-              accessibilityLabel="Quitar filtro de fecha"
-            >
-              <Ionicons name="close" size={18} color={colors.textoSuave} />
-            </TouchableOpacity>
-          )}
         </View>
+        {filtroActivo && (
+          <TouchableOpacity
+            style={styles.etiquetaFiltro}
+            onPress={limpiarFiltro}
+            accessibilityRole="button"
+            accessibilityLabel={`Quitar filtro: ${textoPeriodo}`}
+          >
+            <Text style={styles.etiquetaFiltroTexto}>{textoPeriodo}</Text>
+            <Ionicons name="close" size={15} color={colors.dorado} />
+          </TouchableOpacity>
+        )}
       </View>
 
       <BarraTotal
@@ -217,9 +231,10 @@ export default function PagosRecientesScreen() {
         total={`Bs. ${formatMonto(totalFiltrado)}`}
       />
 
-      <FlatList
-        data={filtrados}
+      <SectionList
+        sections={secciones}
         keyExtractor={(item) => item.id}
+        stickySectionHeadersEnabled={false}
         contentContainerStyle={{ padding: espaciado.md, paddingBottom: espaciado.lg }}
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
@@ -241,7 +256,15 @@ export default function PagosRecientesScreen() {
             />
           )
         }
-        renderItem={({ item, index }) => <PagoItem item={item} index={index} />}
+        renderSectionHeader={({ section }) => (
+          <View style={styles.dia}>
+            <Text style={styles.diaTexto}>{section.titulo}</Text>
+            <Text style={styles.diaTexto}>Bs. {formatMonto(section.total)}</Text>
+          </View>
+        )}
+        renderItem={({ item, index, section }) => (
+          <PagoFila item={item} primera={index === 0} ultima={index === section.data.length - 1} />
+        )}
       />
     </View>
   )
@@ -255,22 +278,10 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     borderBottomWidth: 1,
     borderBottomColor: colors.borde,
   },
-  filtroFila: { flexDirection: 'row', marginBottom: espaciado.sm + 2, gap: espaciado.sm + 4 },
-  fechaBtn: {
-    minHeight: TOUCH_MIN - 4,
-    backgroundColor: colors.superficieAlt,
-    padding: espaciado.sm + 2,
-    borderRadius: radios.md,
-    borderWidth: 1,
-    borderColor: colors.borde,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: espaciado.sm - 2,
-  },
-  fechaBtnText: { ...tipografia.etiqueta, color: colors.texto, flex: 1 },
-  quitarBtn: {
-    width: TOUCH_MIN - 4,
-    minHeight: TOUCH_MIN - 4,
+  filtroFila: { flexDirection: 'row', alignItems: 'center', gap: espaciado.sm },
+  calendarioBtn: {
+    width: TOUCH_MIN,
+    height: TOUCH_MIN,
     borderRadius: radios.md,
     borderWidth: 1,
     borderColor: colors.borde,
@@ -278,18 +289,63 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  pagoCard: {
-    marginBottom: espaciado.sm + 2,
+  calendarioBtnActivo: { borderColor: colors.dorado, backgroundColor: colors.doradoFondo },
+  etiquetaFiltro: {
+    alignSelf: 'flex-start',
     flexDirection: 'row',
     alignItems: 'center',
+    gap: espaciado.xs,
+    minHeight: 32,
+    marginTop: espaciado.sm,
+    paddingLeft: espaciado.ms,
+    paddingRight: espaciado.sm,
+    borderRadius: radios.pill,
+    borderWidth: 1,
+    borderColor: colors.dorado,
+    backgroundColor: colors.oscuro,
   },
-  pagoCliente: { ...tipografia.nombreCard, marginBottom: espaciado.xs },
-  pagoMeta: {
+  etiquetaFiltroTexto: { ...tipografia.etiquetaFuerte, color: colors.dorado },
+  dia: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: espaciado.xs,
+    paddingTop: espaciado.md,
+    paddingBottom: espaciado.sm - 2,
+  },
+  diaTexto: { ...tipografia.secundario, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  fila: {
+    backgroundColor: colors.superficie,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: colors.bordeSutil,
+  },
+  filaPrimera: {
+    borderTopWidth: 1,
+    borderTopLeftRadius: radios.lg,
+    borderTopRightRadius: radios.lg,
+  },
+  filaUltima: {
+    borderBottomWidth: 1,
+    borderBottomLeftRadius: radios.lg,
+    borderBottomRightRadius: radios.lg,
+  },
+  divisor: { height: StyleSheet.hairlineWidth, backgroundColor: colors.borde, marginLeft: 64 },
+  filaContenido: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: espaciado.xs + 1,
-    marginTop: 3,
+    gap: espaciado.ms,
+    paddingHorizontal: espaciado.md,
+    minHeight: 60,
   },
-  pagoMetaTexto: { ...tipografia.secundario, flex: 1 },
-  pagoMonto: { ...tipografia.monto, color: colors.doradoTexto, paddingLeft: espaciado.sm + 4 },
+  filaIcono: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.superficieAlt,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pagoCliente: { ...tipografia.etiquetaFuerte, fontSize: 14 },
+  pagoMetaTexto: { ...tipografia.secundario, marginTop: 1 },
+  pagoMonto: tipografia.montoPequeno,
 }))

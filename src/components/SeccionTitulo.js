@@ -25,7 +25,7 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     flexDirection: 'row',
     alignItems: 'center',
     gap: espaciado.sm,
-    marginBottom: espaciado.sm + 4,
+    marginBottom: espaciado.ms,
   },
   titulo: { ...tipografia.seccion, flex: 1 },
   badge: {

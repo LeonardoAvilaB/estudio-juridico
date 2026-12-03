@@ -11,12 +11,16 @@ import { useTema } from '../lib/TemaContext'
  * se veía.
  *
  * `segmentos`: [{ valor, color, label }]
+ *
+ * Con `formatoMonto` la leyenda va en filas (una por tramo) y muestra el
+ * porcentaje junto al monto: "Cobrado ........ 82 % · Bs. 17.500".
  */
 export default function BarraSegmentada({
   segmentos,
   alto = 10,
   conLeyenda = true,
   conPorcentaje = false,
+  formatoMonto,
   style,
 }) {
   const { colors, tipografia, sombras } = useTema()
@@ -40,7 +44,20 @@ export default function BarraSegmentada({
         )}
       </View>
 
-      {conLeyenda && (
+      {conLeyenda && formatoMonto ? (
+        <View style={styles.filas}>
+          {segmentos.map((s) => (
+            <View key={s.label} style={styles.fila}>
+              <View style={[styles.punto, { backgroundColor: s.color }]} />
+              <Text style={[styles.itemLabel, { flex: 1 }]} numberOfLines={1}>{s.label}</Text>
+              <Text style={styles.filaPorcentaje}>
+                {total > 0 ? `${Math.round((s.valor / total) * 100)} %` : '0 %'}
+              </Text>
+              <Text style={styles.filaMonto}>{formatoMonto(s.valor)}</Text>
+            </View>
+          ))}
+        </View>
+      ) : conLeyenda && (
         <View style={styles.leyenda}>
           {segmentos.map((s) => (
             <View key={s.label} style={styles.item}>
@@ -69,11 +86,27 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
   leyenda: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    marginTop: espaciado.sm + 4,
-    gap: espaciado.sm + 4,
+    marginTop: espaciado.ms,
+    gap: espaciado.ms,
   },
   item: { flexDirection: 'row', alignItems: 'center', gap: espaciado.xs + 2 },
   punto: { width: 8, height: 8, borderRadius: radios.pill },
   itemLabel: tipografia.secundario,
   itemValor: { ...tipografia.secundario, color: colors.texto, fontWeight: 'bold' },
+  filas: { marginTop: espaciado.ms, gap: espaciado.sm },
+  fila: { flexDirection: 'row', alignItems: 'center', gap: espaciado.sm },
+  filaPorcentaje: {
+    ...tipografia.secundario,
+    minWidth: 40,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
+  filaMonto: {
+    ...tipografia.secundario,
+    color: colors.texto,
+    fontWeight: '700',
+    minWidth: 92,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
 }))

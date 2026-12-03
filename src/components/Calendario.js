@@ -231,7 +231,7 @@ const usarEstilos = crearEstilos((colors, tipografia) => ({
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: espaciado.xs + 2,
-    marginBottom: espaciado.sm + 4,
+    marginBottom: espaciado.ms,
   },
   navegacion: {
     flexDirection: 'row',

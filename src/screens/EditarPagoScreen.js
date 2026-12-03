@@ -6,6 +6,7 @@ import { useToast } from '../components/ToastProvider'
 import { crearEstilos, espaciado } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
 import useConfirmarSalida from '../lib/useConfirmarSalida'
+import { vibrarExito } from '../lib/haptica'
 import { parsearFechaDB } from '../lib/fechas'
 
 export default function EditarPagoScreen({ route, navigation }) {
@@ -28,6 +29,7 @@ export default function EditarPagoScreen({ route, navigation }) {
     setLoading(false)
     if (error) mostrarToast(error.message)
     else {
+      vibrarExito()
       setGuardado(true)
       setSuccessModal(true)
     }

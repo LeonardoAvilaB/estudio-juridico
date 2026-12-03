@@ -4,11 +4,11 @@ import {
 } from 'react-native'
 import { useFocusEffect } from '@react-navigation/native'
 import { supabase, obtenerUsuario } from '../lib/supabase'
-import { formatMonto } from '../lib/utils'
+import { formatMonto, iniciales, saldoCliente } from '../lib/utils'
 import { crearEstilos, radios, espaciado } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
 import {
-  Boton, CampoTexto, Card, Chip, EstadoError, EstadoVacio, SkeletonLista,
+  BarraProgreso, Boton, CampoTexto, Card, Chip, EstadoError, EstadoVacio, SkeletonLista,
 } from '../components'
 import { useToast } from '../components/ToastProvider'
 import { Menu } from 'react-native-paper'
@@ -36,12 +36,19 @@ const ORDENES = [
 const MAX_ESCALONADO = 6
 
 
-function colorEstado(colors, estado) {
-  if (estado === 'Activo') return colors.exito
-  if (estado === 'En espera') return colors.advertencia
-  if (estado === 'Cerrado') return colors.grisInactivo
-  return colors.grisInactivo
+// Badge tonal: fondo teñido y texto oscurecido. El texto blanco sobre verde,
+// ámbar o gris daba entre 1.9:1 y 2.9:1, por debajo del mínimo de 4.5:1.
+const TONO_ESTADO = {
+  Activo: ['exitoFondo', 'exitoTexto'],
+  'En espera': ['advertenciaFondo', 'advertenciaTexto'],
+  Cerrado: ['grisFondo', 'grisTexto'],
 }
+
+function tonoEstado(colors, estado) {
+  const [fondo, texto] = TONO_ESTADO[estado] || TONO_ESTADO.Activo
+  return { fondo: colors[fondo], texto: colors[texto] }
+}
+
 
 function ClienteCard({ item, onPress, index }) {
   const { colors, tipografia, sombras } = useTema()
@@ -58,6 +65,10 @@ function ClienteCard({ item, onPress, index }) {
   }, [])
 
   const translateY = entrada.interpolate({ inputRange: [0, 1], outputRange: [30, 0] })
+  const tono = tonoEstado(colors, item.estado)
+  const total = parseFloat(item.monto_total) || 0
+  const pagado = Math.min(item.totalPagado || 0, total)
+  const porcentaje = total > 0 ? (pagado / total) * 100 : 0
 
   return (
     <Animated.View style={{ opacity: entrada, transform: [{ translateY }] }}>
@@ -68,38 +79,50 @@ function ClienteCard({ item, onPress, index }) {
           `${item.nombre}. ${item.estado || 'Activo'}. ` +
           (item.pendiente > 0
             ? `Pendiente ${formatMonto(item.pendiente)} bolivianos`
-            : 'Pagado')
+            : item.sinCobrar > 0
+              ? `Caso cerrado, quedaron ${formatMonto(item.sinCobrar)} bolivianos sin cobrar`
+              : 'Pagado')
         }
       >
         <View style={styles.cardContenido}>
           <View style={styles.cardHeader}>
-            <Text style={styles.nombre} numberOfLines={1}>{item.nombre}</Text>
-            <View style={[styles.estadoBadge, { backgroundColor: colorEstado(colors, item.estado) }]}>
-              <Text style={styles.estadoBadgeText}>{item.estado || 'Activo'}</Text>
+            <View style={styles.avatar}>
+              <Text style={styles.avatarTexto}>{iniciales(item.nombre)}</Text>
+            </View>
+            <View style={styles.cardTitulos}>
+              <Text style={styles.nombre} numberOfLines={1}>{item.nombre}</Text>
+              {item.descripcion_caso ? (
+                <Text style={styles.caso} numberOfLines={1}>{item.descripcion_caso}</Text>
+              ) : null}
+            </View>
+            <View style={[styles.estadoBadge, { backgroundColor: tono.fondo }]}>
+              <Text style={[styles.estadoBadgeText, { color: tono.texto }]}>{item.estado || 'Activo'}</Text>
             </View>
           </View>
-          {item.descripcion_caso ? (
-            <Text style={styles.caso} numberOfLines={1}>{item.descripcion_caso}</Text>
-          ) : null}
-          <View style={styles.montos}>
-            <View style={styles.montoItem}>
-              <Text style={styles.montoLabel}>Total</Text>
-              <Text style={styles.montoValor}>Bs. {formatMonto(item.monto_total)}</Text>
-            </View>
-            <View style={styles.separadorVertical} />
-            <View style={styles.montoItem}>
-              <Text style={styles.montoLabel}>
-                {item.pendiente > 0 ? 'Pendiente' : 'Estado'}
+          {/* La barra de lo pagado hace el trabajo que antes hacía el filete:
+              se ve de un vistazo cuánto falta. */}
+          <BarraProgreso porcentaje={porcentaje} alto={6} fondo={colors.superficieAlt} style={styles.barra} />
+          <View style={styles.pie}>
+            <Text style={styles.pieTexto} numberOfLines={1}>
+              Pagado <Text style={styles.pieCifra}>Bs. {formatMonto(pagado)}</Text> de {formatMonto(total)}
+            </Text>
+            {item.pendiente > 0 ? (
+              <Text style={styles.pieTexto}>
+                Saldo <Text style={[styles.saldo, { color: colors.errorTexto }]}>Bs. {formatMonto(item.pendiente)}</Text>
               </Text>
-              <Text style={[styles.montoValor, {
-                color: item.pendiente > 0 ? colors.error : colors.exito
-              }]}>
-                {item.pendiente > 0 ? `Bs. ${formatMonto(item.pendiente)}` : '✓ Pagado'}
+            ) : item.sinCobrar > 0 ? (
+              // Caso cerrado sin pagar todo: se informa en gris, no como deuda.
+              <Text style={styles.pieTexto}>
+                Sin cobrar <Text style={[styles.saldo, { color: colors.grisTexto }]}>Bs. {formatMonto(item.sinCobrar)}</Text>
               </Text>
-            </View>
+            ) : (
+              <View style={styles.pagadoFila}>
+                <Ionicons name="checkmark-circle" size={16} color={colors.exitoTexto} />
+                <Text style={[styles.pieTexto, { color: colors.exitoTexto, fontWeight: '600' }]}>Pagado</Text>
+              </View>
+            )}
           </View>
         </View>
-        <Ionicons name="chevron-forward" size={18} color={colors.doradoTexto} />
       </Card>
     </Animated.View>
   )
@@ -163,8 +186,8 @@ export default function ClientesScreen({ navigation }) {
     } else {
       const clientesConSaldo = clientesData.map((c) => {
         const totalPagado = (c.pagos || []).reduce((sum, p) => sum + parseFloat(p.monto || 0), 0)
-        const pendiente = parseFloat(c.monto_total || 0) - totalPagado
-        return { ...c, totalPagado, pendiente }
+        const { pendiente, sinCobrar } = saldoCliente(c, totalPagado)
+        return { ...c, totalPagado, pendiente, sinCobrar }
       })
       setClientes(clientesConSaldo)
       setFalloCarga(false)
@@ -337,35 +360,33 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
   card: {
     marginBottom: espaciado.sm + 2,
     padding: 0,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingRight: espaciado.sm,
   },
-  cardContenido: { flex: 1, padding: espaciado.md },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  cardContenido: { padding: espaciado.md },
+  cardHeader: { flexDirection: 'row', alignItems: 'center', gap: espaciado.ms },
+  avatar: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.doradoFondo,
     alignItems: 'center',
-    marginBottom: espaciado.xs,
+    justifyContent: 'center',
   },
-  nombre: { ...tipografia.nombreCard, flex: 1, marginRight: espaciado.sm },
+  avatarTexto: { ...tipografia.etiquetaFuerte, fontSize: 14, color: colors.doradoTexto },
+  cardTitulos: { flex: 1 },
+  nombre: tipografia.nombreCard,
+  caso: { ...tipografia.etiqueta, color: colors.textoSuave, marginTop: 2 },
   estadoBadge: {
-    paddingHorizontal: espaciado.sm,
+    paddingHorizontal: espaciado.sm + 1,
     paddingVertical: 3,
-    borderRadius: 12,
+    borderRadius: 11,
   },
-  estadoBadgeText: { ...tipografia.micro, color: colors.sobreOscuro, fontWeight: 'bold' },
-  caso: { ...tipografia.etiqueta, color: colors.textoSuave, marginBottom: espaciado.sm + 2 },
-  montos: { flexDirection: 'row', alignItems: 'center' },
-  montoItem: { flex: 1 },
-  separadorVertical: {
-    width: 1,
-    height: 30,
-    backgroundColor: colors.borde,
-    marginHorizontal: espaciado.sm + 4,
-  },
-  montoLabel: { ...tipografia.micro, marginBottom: 2 },
-  montoValor: tipografia.montoPequeno,
+  estadoBadgeText: { fontSize: 12, fontWeight: '600' },
+  barra: { marginTop: espaciado.ms, marginBottom: espaciado.sm },
+  pie: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: espaciado.sm },
+  pieTexto: { ...tipografia.secundario, flexShrink: 1 },
+  pieCifra: { color: colors.texto, fontWeight: '600', fontVariant: ['tabular-nums'] },
+  saldo: { ...tipografia.montoPequeno },
+  pagadoFila: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   fab: {
     position: 'absolute',
     // La pantalla está dentro del tab navigator, así que la tab bar ya absorbió

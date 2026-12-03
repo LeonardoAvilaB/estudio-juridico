@@ -20,9 +20,10 @@ function variantes(colors) {
     borderColor: colors.dorado,
     color: colors.sobreDorado,
   },
+  // Rojo oscurecido y fijo: con texto blanco, el rojo de estado daba 3.8:1.
   peligro: {
-    backgroundColor: colors.error,
-    borderColor: colors.error,
+    backgroundColor: '#C0392B',
+    borderColor: '#C0392B',
     color: colors.sobreOscuro,
   },
     neutro: {

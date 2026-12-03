@@ -16,7 +16,7 @@ import {
   PlayfairDisplay_600SemiBold,
   PlayfairDisplay_700Bold,
 } from '@expo-google-fonts/playfair-display'
-import { TouchableOpacity } from 'react-native'
+import { TouchableOpacity, View } from 'react-native'
 import { PaperProvider, MD3LightTheme, MD3DarkTheme } from 'react-native-paper'
 import { espaciado } from './src/lib/theme'
 import TemaProvider, { useTema } from './src/lib/TemaContext'
@@ -34,6 +34,11 @@ import PerfilScreen from './src/screens/PerfilScreen'
 import PagosRecientesScreen from './src/screens/PagosRecientesScreen'
 import ClientesPendientesScreen from './src/screens/ClientesPendientesScreen'
 import EditarPagoScreen from './src/screens/EditarPagoScreen'
+import ExtrasScreen from './src/screens/ExtrasScreen'
+import FormularioGananciaScreen from './src/screens/FormularioGananciaScreen'
+import FormularioDeudorScreen from './src/screens/FormularioDeudorScreen'
+import DetalleDeudorScreen from './src/screens/DetalleDeudorScreen'
+import FormularioAbonoScreen from './src/screens/FormularioAbonoScreen'
 
 const Stack = createNativeStackNavigator()
 const Tab = createBottomTabNavigator()
@@ -97,6 +102,22 @@ function DashboardStack() {
   )
 }
 
+// Ganancias extra y deudores. Los títulos de los formularios los pone cada
+// pantalla, porque la misma sirve para registrar y para editar.
+function ExtrasStack() {
+  const opcionesStack = useOpcionesStack()
+
+  return (
+    <Stack.Navigator screenOptions={opcionesStack}>
+      <Stack.Screen name="Extras" component={ExtrasScreen} options={{ title: 'Extras' }} />
+      <Stack.Screen name="FormularioGanancia" component={FormularioGananciaScreen} options={{ title: 'Registrar Ganancia' }} />
+      <Stack.Screen name="FormularioDeudor" component={FormularioDeudorScreen} options={{ title: 'Nuevo Deudor' }} />
+      <Stack.Screen name="DetalleDeudor" component={DetalleDeudorScreen} options={{ title: 'Detalle Deudor' }} />
+      <Stack.Screen name="FormularioAbono" component={FormularioAbonoScreen} options={{ title: 'Registrar Abono' }} />
+    </Stack.Navigator>
+  )
+}
+
 function TabNavigator() {
   const insets = useSafeAreaInsets()
   const { colors, tipografia, sombras } = useTema()
@@ -106,14 +127,14 @@ function TabNavigator() {
       screenOptions={{
         tabBarActiveTintColor: colors.navActivo,
         tabBarInactiveTintColor: colors.navInactivo,
-        tabBarActiveBackgroundColor: colors.doradoFondo,
         tabBarStyle: {
           paddingBottom: insets.bottom || espaciado.sm,
           paddingTop: espaciado.xs,
           height: 70 + (insets.bottom || 0),
           backgroundColor: colors.navFondo,
           borderTopWidth: 1,
-          borderTopColor: colors.dorado,
+          // Filo dorado más suave: antes competía con el ícono activo.
+          borderTopColor: 'rgba(201, 168, 76, 0.4)',
           ...sombras.nivel4,
         },
         tabBarHideOnKeyboard: true,
@@ -126,8 +147,8 @@ function TabNavigator() {
         component={ClientesStack}
         options={{
           tabBarLabel: 'Clientes',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="people-outline" size={size} color={color} />
+          tabBarIcon: ({ color, focused }) => (
+            <IconoTab nombre="people-outline" nombreActivo="people" color={color} activo={focused} />
           ),
         }}
       />
@@ -137,8 +158,18 @@ function TabNavigator() {
         options={{
           tabBarLabel: 'Resumen',
           headerShown: false,
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="bar-chart-outline" size={size} color={color} />
+          tabBarIcon: ({ color, focused }) => (
+            <IconoTab nombre="bar-chart-outline" nombreActivo="bar-chart" color={color} activo={focused} />
+          ),
+        }}
+      />
+      <Tab.Screen
+        name="ExtrasTab"
+        component={ExtrasStack}
+        options={{
+          tabBarLabel: 'Extras',
+          tabBarIcon: ({ color, focused }) => (
+            <IconoTab nombre="wallet-outline" nombreActivo="wallet" color={color} activo={focused} />
           ),
         }}
       />
@@ -150,8 +181,8 @@ function TabNavigator() {
           headerShown: true,
           title: 'Mi Perfil',
           ...crearOpcionesHeader(colors, tipografia),
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="person-outline" size={size} color={color} />
+          tabBarIcon: ({ color, focused }) => (
+            <IconoTab nombre="person-outline" nombreActivo="person" color={color} activo={focused} />
           ),
         }}
       />
@@ -160,6 +191,28 @@ function TabNavigator() {
 }
 
 // Mapea la paleta de la app al esquema Material 3 que espera react-native-paper.
+/**
+ * Ícono de pestaña con indicador en píldora (64 × 32, como Material 3) detrás
+ * del ícono activo, que además pasa a su versión rellena. Antes la pestaña
+ * activa pintaba un bloque de un tercio del ancho de la barra.
+ */
+function IconoTab({ nombre, nombreActivo, color, activo }) {
+  return (
+    <View
+      style={{
+        width: 64,
+        height: 32,
+        borderRadius: 16,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: activo ? 'rgba(201, 168, 76, 0.18)' : 'transparent',
+      }}
+    >
+      <Ionicons name={activo ? nombreActivo : nombre} size={22} color={color} />
+    </View>
+  )
+}
+
 function crearTemaPaper(colors, esOscuro) {
   const base = esOscuro ? MD3DarkTheme : MD3LightTheme
   return {

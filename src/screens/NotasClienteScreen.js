@@ -4,12 +4,24 @@ import {
 } from 'react-native'
 import { supabase, obtenerUsuario } from '../lib/supabase'
 import {
-  BotonTag, CampoTexto, Card, ConfirmModal, EstadoVacio, SeccionTitulo, SkeletonLista,
+  CampoTexto, ConfirmModal, EstadoVacio, SeccionTitulo, SkeletonLista,
 } from '../components'
+import { Menu } from 'react-native-paper'
 import { useToast } from '../components/ToastProvider'
-import { crearEstilos, radios, espaciado } from '../lib/theme'
+import { crearEstilos, radios, espaciado, TOUCH_MIN } from '../lib/theme'
 import { useTema } from '../lib/TemaContext'
 import { Ionicons } from '@expo/vector-icons'
+
+const MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
+
+// Columna de la fecha en la línea de tiempo: "1 dic" arriba y "15:20" abajo.
+// El año solo aparece si no es el actual.
+function partesFecha(iso) {
+  const f = new Date(iso)
+  const anio = f.getFullYear() !== new Date().getFullYear() ? ` ${f.getFullYear()}` : ''
+  const hora = `${String(f.getHours()).padStart(2, '0')}:${String(f.getMinutes()).padStart(2, '0')}`
+  return { dia: `${f.getDate()} ${MESES_CORTOS[f.getMonth()]}${anio}`, hora }
+}
 
 function InputNota({ value, onChange, onAgregar, guardando }) {
   const { colors, tipografia, sombras } = useTema()
@@ -49,6 +61,7 @@ export default function NotasClienteScreen({ route }) {
   const [refrescando, setRefrescando] = useState(false)
   const [guardando, setGuardando] = useState(false)
   const [modal, setModal] = useState({ visible: false, id: null })
+  const [menuNota, setMenuNota] = useState(null)
 
   useEffect(() => {
     fetchNotas()
@@ -161,22 +174,49 @@ export default function NotasClienteScreen({ route }) {
             <EstadoVacio icono="document-text-outline" mensaje="No hay notas registradas" />
           )
         }
-        renderItem={({ item }) => (
-          <Card nivel={1} style={styles.notaCard} padding={espaciado.sm + 6}>
-            <View style={styles.notaHeader}>
-              <View style={styles.fechaContainer}>
-                <Ionicons name="time-outline" size={12} color={colors.doradoTexto} />
-                <Text style={styles.notaFecha}>{formatearFecha(item.created_at)}</Text>
+        // Línea de tiempo: el expediente se lee como una secuencia. Borrar queda
+        // en el menú ⋯ de cada nota, no como botón rojo siempre visible.
+        renderItem={({ item, index }) => {
+          const { dia, hora } = partesFecha(item.created_at)
+          const ultima = index === notas.length - 1
+          return (
+            <View style={styles.tl} accessible accessibilityLabel={`${formatearFecha(item.created_at)}. ${item.contenido}`}>
+              <View style={styles.tlFecha}>
+                <Text style={styles.tlDia}>{dia}</Text>
+                <Text style={styles.tlHora}>{hora}</Text>
               </View>
-              <BotonTag
-                label="Eliminar nota"
-                peligro
-                onPress={() => setModal({ visible: true, id: item.id })}
-              />
+              <View style={styles.tlEje}>
+                <View style={styles.tlPunto} />
+                {!ultima ? <View style={styles.tlLinea} /> : null}
+              </View>
+              <View style={styles.tlCuerpo}>
+                <Text style={styles.notaTexto}>{item.contenido}</Text>
+              </View>
+              <Menu
+                visible={menuNota === item.id}
+                onDismiss={() => setMenuNota(null)}
+                contentStyle={styles.menu}
+                anchor={
+                  <TouchableOpacity
+                    style={styles.masBtn}
+                    onPress={() => setMenuNota(item.id)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Más acciones para esta nota"
+                  >
+                    <Ionicons name="ellipsis-vertical" size={18} color={colors.textoSuave} />
+                  </TouchableOpacity>
+                }
+              >
+                <Menu.Item
+                  title="Eliminar nota"
+                  leadingIcon="trash-can-outline"
+                  titleStyle={[styles.menuItem, { color: colors.errorTexto }]}
+                  onPress={() => { setMenuNota(null); setModal({ visible: true, id: item.id }) }}
+                />
+              </Menu>
             </View>
-            <Text style={styles.notaTexto}>{item.contenido}</Text>
-          </Card>
-        )}
+          )
+        }}
       />
     </KeyboardAvoidingView>
   )
@@ -189,7 +229,7 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     padding: espaciado.md,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: espaciado.sm + 4,
+    gap: espaciado.ms,
   },
   headerLinea: {
     width: 4,
@@ -222,14 +262,24 @@ const usarEstilos = crearEstilos((colors, tipografia, sombras) => ({
     paddingVertical: espaciado.sm + 2,
     marginBottom: 0,
   },
-  notaCard: { marginBottom: espaciado.sm + 2 },
-  notaHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: espaciado.sm,
+  tl: { flexDirection: 'row' },
+  tlFecha: { width: 58, alignItems: 'flex-end', paddingTop: 1 },
+  tlDia: { ...tipografia.etiquetaFuerte },
+  tlHora: { ...tipografia.secundario, marginTop: 1 },
+  tlEje: { width: 28, alignItems: 'center' },
+  tlPunto: {
+    width: 11,
+    height: 11,
+    borderRadius: 6,
+    backgroundColor: colors.dorado,
+    marginTop: 4,
+    borderWidth: 2,
+    borderColor: colors.fondo,
   },
-  fechaContainer: { flexDirection: 'row', alignItems: 'center', gap: espaciado.xs },
-  notaFecha: tipografia.micro,
+  tlLinea: { flex: 1, width: 1.5, backgroundColor: colors.borde, marginTop: 2 },
+  tlCuerpo: { flex: 1, paddingBottom: espaciado.lg },
   notaTexto: tipografia.parrafo,
+  masBtn: { width: 36, height: TOUCH_MIN, alignItems: 'center', justifyContent: 'flex-start', paddingTop: 2 },
+  menu: { backgroundColor: colors.superficie, borderRadius: radios.md },
+  menuItem: { ...tipografia.etiqueta, fontSize: 14 },
 }))
